@@ -291,6 +291,27 @@ static void check_model_errors(const string &model) {
          r.out);
 }
 
+// --output-html escapes names: once the tags findMUS writes are removed, no
+// '<' or '>' may be left.
+static void check_output_html(const string &model) {
+  Run r = run({model, "--output-html", "--no-progress", "--no-stats"});
+  const string start = "%%%mzn-html-start\n", end = "%%%mzn-html-end";
+  size_t pos = r.out.find(start);
+  size_t stop = pos == string::npos ? pos : r.out.find(end, pos);
+  if (r.exit_code != 0 || stop == string::npos) {
+    fail("no HTML block from: " + r.command, r.out);
+    return;
+  }
+  const string html = r.out.substr(pos + start.size(), stop - pos - start.size());
+  static const std::regex tags(
+      R"re(<div class="explanation" style="[^"]*">|<a href="[^"<>]*">|</a>|</div>|<br/>)re");
+  const string text = std::regex_replace(html, tags, "");
+  if (text.find_first_of("<>") != string::npos)
+    fail("unescaped HTML from: " + r.command, html);
+  if (text.find("&quot;different&quot;") == string::npos)
+    fail("constraint name missing from HTML: " + r.command, html);
+}
+
 int main(int argc, char **argv) {
   if (argc != 4) {
     std::cerr << "usage: e2e_tests <findMUS> <findmus.msc> <source dir>\n";
@@ -324,6 +345,7 @@ int main(int argc, char **argv) {
   check_brief_names(src + "/tests/models/named.mzn");
   check_missing_oracle(latin);
   check_model_errors(src + "/tests/models/missing_data.mzn");
+  check_output_html(quoted);
 
   if (failures) {
     std::cerr << failures << " end-to-end check(s) failed" << std::endl;

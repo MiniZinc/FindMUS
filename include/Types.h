@@ -131,8 +131,10 @@ public:
 
 private:
   std::string getShortSummary(const std::string &sep = "\n");
+  // With `html`, names are escaped for HTML text; `sep` is written as is.
   std::string getHUMANSummary(const std::string &sep = "\n",
-                              MapDepth map_depth = DEPTH_INSTANCE);
+                              MapDepth map_depth = DEPTH_INSTANCE,
+                              bool html = false);
 
   std::string getLongSummary(void);
   std::string getJSONSummary(void);

@@ -111,8 +111,8 @@ string escape_json(const string& orig) {
 }
 
 string escape_html(const string& orig) {
-  string repchars = "\\&\"\'<>";
-  vector<string> repstrs = {"\\", "&amp;", "&quot;", "&apos;", "&lt;", "&gt;"};
+  string repchars = "&\"<>";
+  vector<string> repstrs = {"&amp;", "&quot;", "&lt;", "&gt;"};
   return escape(orig, repchars, repstrs);
 }
 

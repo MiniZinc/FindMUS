@@ -118,7 +118,10 @@ std::string ConstraintSet::getJSONSummary(void) {
 }
 
 std::string ConstraintSet::getHUMANSummary(const string &sep,
-                                           MapDepth map_depth) {
+                                           MapDepth map_depth, bool html) {
+  auto text = [html](const string &s) {
+    return html ? utils::escape_html(s) : s;
+  };
   std::map<string, std::set<string>> names;
 
   for (auto &pcs : constraints) {
@@ -149,9 +152,9 @@ std::string ConstraintSet::getHUMANSummary(const string &sep,
   std::stringstream out;
   out << "The following constraints are incompatible:" << sep;
   for (auto &np : names) {
-    out << " " << np.first << ":" << sep;
+    out << " " << text(np.first) << ":" << sep;
     for (auto &n : np.second) {
-      out << "  - " << n << sep;
+      out << "  - " << text(n) << sep;
     }
   }
   out << sep << std::flush;
@@ -164,12 +167,17 @@ std::string ConstraintSet::getHTMLSummary(MapDepth map_depth) {
   for (auto &ps : constraints) {
     paths.insert(utils::generalizeLabel(ps.first, false, false));
   }
-  std::vector<string> path_vec(paths.begin(), paths.end());
+  // Inside the double-quoted href only & and " need escaping. Escaping just
+  // those, path by path, leaves the "&" between paths and every ordinary
+  // path (including operators such as '->') exactly as before.
+  std::vector<string> path_vec;
+  for (const string &path : paths)
+    path_vec.push_back(utils::escape(path, "&\"", {"&amp;", "&quot;"}));
 
   ss << "<div class=\"explanation\" style=\"border:1px solid black\">"
      << "<a href=\"highlight:?" << utils::join(path_vec, "&")
      << "\">"
-     << getHUMANSummary("<br/>", map_depth) << "</a></div>";
+     << getHUMANSummary("<br/>", map_depth, true) << "</a></div>";
 
   return ss.str();
 }
