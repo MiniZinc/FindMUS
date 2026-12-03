@@ -13,7 +13,9 @@
 #include <string>
 #include <vector>
 
+#include <sys/stat.h>
 #include <sys/wait.h>
+#include <unistd.h>
 
 #include "json_check.h"
 
@@ -312,6 +314,69 @@ static void check_output_html(const string &model) {
     fail("constraint name missing from HTML: " + r.command, html);
 }
 
+// A solver error stops the run with exit 1 instead of counting the check as
+// satisfiable, which could silently lose MUSes. So do solver flags MiniZinc
+// rejects, and --oracle-only without an oracle.
+static void check_solver_errors(const string &model) {
+  char dir_template[] = "/tmp/findmus-e2e-XXXXXX";
+  const char *dir = mkdtemp(dir_template);
+  if (dir == nullptr) {
+    fail("cannot create a temporary directory");
+    return;
+  }
+  const string d = dir;
+  // A FlatZinc solver that reports an error for every model.
+  {
+    std::ofstream sh(d + "/error.sh");
+    sh << "#!/bin/sh\necho '=====ERROR====='\n";
+  }
+  chmod((d + "/error.sh").c_str(), 0755);
+  {
+    std::ofstream msc(d + "/error.msc");
+    msc << "{\"id\": \"test.findmus.error\", \"name\": \"Error\", "
+        << "\"version\": \"1.0\", \"executable\": \"" << d << "/error.sh\", "
+        << "\"supportsFzn\": true, \"needsSolns2Out\": true}\n";
+  }
+  // The failed subproblem is saved in the working directory.
+  char cwd[4096];
+  const bool have_cwd = getcwd(cwd, sizeof cwd) != nullptr;
+  if (!have_cwd || chdir(dir) != 0) {
+    fail("cannot change to " + d);
+    return;
+  }
+  setenv("MZN_SOLVER_PATH", dir, 1);
+
+  Run r = run({model, "--no-progress", "--subsolver", "test.findmus.error"},
+              true);
+  if (r.exit_code != 1 ||
+      r.out.find("solver reported an error") == string::npos)
+    fail("expected a solver error and exit 1, got exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+  std::ifstream saved(d + "/FINDMUS_failed_subproblem.fzn");
+  if (!saved.is_open())
+    fail("failed subproblem not saved: " + r.command, r.out);
+
+  unsetenv("MZN_SOLVER_PATH");
+  if (chdir(cwd) != 0)
+    fail("cannot change back to " + string(cwd));
+  for (const char *f : {"error.sh", "error.msc", "FINDMUS_failed_subproblem.fzn"})
+    std::remove((d + "/" + f).c_str());
+  rmdir(dir);
+
+  r = run({model, "--no-progress", "--solver-flags", "--no-such-flag"}, true);
+  if (r.exit_code != 1 || r.out.find("--no-such-flag") == string::npos)
+    fail("expected the bad solver flag to be reported and exit 1, got exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+
+  r = run({model, "--no-progress", "--oracle-only"}, true);
+  if (r.exit_code != 1 || r.out.find("--oracle-only") == string::npos)
+    fail("expected --oracle-only without an oracle to be refused, got exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+}
+
 int main(int argc, char **argv) {
   if (argc != 4) {
     std::cerr << "usage: e2e_tests <findMUS> <findmus.msc> <source dir>\n";
@@ -346,6 +411,7 @@ int main(int argc, char **argv) {
   check_missing_oracle(latin);
   check_model_errors(src + "/tests/models/missing_data.mzn");
   check_output_html(quoted);
+  check_solver_errors(latin);
 
   if (failures) {
     std::cerr << failures << " end-to-end check(s) failed" << std::endl;

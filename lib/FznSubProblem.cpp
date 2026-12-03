@@ -276,6 +276,11 @@ FznSubProblem::FznSubProblem(const string &fznpath, const string &pathpath,
   cs = tree.getCounts();
 
   init_oracle_model(oraclepath, hard_cons + soft_cons, background_cons);
+  if (mopts.oracle_only && oracle.children.empty()) {
+    // Without an oracle there is nothing to answer the checks.
+    error("--oracle-only needs an oracle file with at least one MUS");
+    exit(EXIT_FAILURE);
+  }
 
   if (mopts.output_stats) {
     std::chrono::duration<double> dur =
@@ -424,24 +429,22 @@ bool FznSubProblem::check(const Selection &b) {
     }
 
     std::vector<string> args_vec(args);
-    switch (solver.processOptions(args_vec)) {
-    case 0:
-      break;
-    default:
-      {
-        stringstream ss;
-        ss << "Error creating solver with args: "
-           << utils::join(args, " ") << std::endl
-           << mzn_log.str() << std::endl;
-        error(ss.str());
-      }
+    MiniZinc::SolverInstanceBase::Options *siOpt = nullptr;
+    try {
+      if (solver.processOptions(args_vec) != 0)
+        throw MiniZinc::BadOption("solver options not accepted");
+      sf = solver.getSF();
+      int i = 0;
+      siOpt = solver.getSIOptions();
+      sf->processOption(siOpt, i, timeout_args);
+    } catch (const MiniZinc::Exception &e) {
+      // For example an unknown flag in --solver-flags.
+      stringstream ss;
+      ss << "Error creating solver with args: " << utils::join(args, " ")
+         << "\n" << e.msg() << "\n" << mzn_log.str();
+      error(ss.str());
       exit(EXIT_FAILURE);
     }
-
-    sf = solver.getSF();
-    int i = 0;
-    auto siOpt = solver.getSIOptions();
-    sf->processOption(siOpt, i, timeout_args);
 
     try {
       si = sf->createSI(fzn_env, mzn_log, siOpt);
@@ -466,7 +469,7 @@ bool FznSubProblem::check(const Selection &b) {
           << ": " << err.what();
       error(ess.str());
       exit(EXIT_FAILURE);
-    } catch (const MiniZinc::Error &err) {
+    } catch (const MiniZinc::Exception &err) {
       std::stringstream ess;
       ess << "Exception during sub-solving: " << err.msg()
           << ": " << err.what();
@@ -484,6 +487,9 @@ bool FznSubProblem::check(const Selection &b) {
       exit(EXIT_FAILURE);
     }
 
+    // Anything MiniZinc itself logged here is treated as an error. Messages
+    // that an external solver writes to stderr do not arrive here, so solver
+    // warnings do not stop the search.
     std::string error_log = mzn_log.str();
     if (!error_log.empty()) {
       std::stringstream ess;
@@ -506,10 +512,13 @@ bool FznSubProblem::check(const Selection &b) {
   } else if (s == MiniZinc::SolverInstance::UNSAT) {
     res = "U";
   } else if (s == MiniZinc::SolverInstance::ERROR) {
-    res = "E";
+    // Going on would count the selection as satisfiable: a MUS could be
+    // missed or come out larger than minimal, with nothing to show for it.
     string errfilename = "FINDMUS_failed_subproblem.fzn";
-    log("Solver reported error without message", 0);
+    error("The solver reported an error for this subproblem; stopping. "
+          "Run the saved model with the solver to see the problem.");
     saveFzn(b, errfilename);
+    exit(EXIT_FAILURE);
   } else {
     res = "?";
     if (mopts.subproblem_dump_timeouts) {
