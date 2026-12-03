@@ -98,6 +98,9 @@ if(libminizinc_FOUND)
       target_compile_definitions(tests PRIVATE FINDMUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
       target_link_libraries(tests hiermus mzn ${CMAKE_THREAD_LIBS_INIT})
       add_test(NAME oracle COMMAND tests)
+      # The same tests twice with the heap rearranged in between: the search
+      # must not depend on where nodes are allocated.
+      add_test(NAME oracle-determinism COMMAND tests --determinism)
 
       # Library pieces that need no solver.
       add_executable(unit_tests tests/unit_tests.cpp)
