@@ -66,6 +66,21 @@ void DriverOptions::print_totals(
   }
 }
 
+// An error in the form the minizinc driver writes with --json-stream, so the
+// IDE shows it like its own errors.
+static void json_error(const std::string& msg) {
+  std::cout << "{\"type\": \"error\", \"what\": \"findMUS error\", "
+            << "\"message\": \"" << utils::escape_json(msg) << "\"}" << std::endl;
+}
+
+void DriverOptions::error(const std::string& msg) const {
+  if(use_sections) {
+    json_error(msg);
+  } else {
+    std::cerr << "Error: " << msg << std::endl;
+  }
+}
+
 void DriverOptions::warning(const std::string& msg) const {
   if(use_sections) {
     std::cout << "{\"type\": \"warning\", \"message\": \"" << utils::escape_json(msg) << "\"}" << std::endl;
@@ -151,10 +166,7 @@ void MUSEnumOptions::error(LOG_SOURCE source, const std::string& msg) const {
   }
 
   if(use_sections) {
-    std::cout << "{\"type\": \"error\", "
-              << "\"source\": \"" << prefix << "\", "
-              << "\"error\": \"" << utils::escape_json(msg)
-              << "\"}" << std::endl;
+    json_error(prefix + ": " + msg);
   } else {
     std::cerr << prefix << ": " << msg << std::endl;
   }
@@ -162,7 +174,10 @@ void MUSEnumOptions::error(LOG_SOURCE source, const std::string& msg) const {
 
 namespace OptionsHelper {
 void help_short(int exit_code) {
-  std::cout << "findMUS: Explain an unsatisfiable model\n"
+  // After an error the usage goes to stderr with the message, keeping
+  // stdout (a JSON stream with --json-stream) clean.
+  std::ostream &os = exit_code == EXIT_SUCCESS ? std::cout : std::cerr;
+  os << "findMUS: Explain an unsatisfiable model\n"
             << "  version: 0.7.0\n"
             << "  usage: findMUS <flatzinc file> [paths file]\n"
             << "                 [-a] [-n <n>]\n"
@@ -176,8 +191,8 @@ void help_short(int exit_code) {
             << "                 [--verbose-compile]\n"
             << "                 [--verbose]\n"
             << std::endl;
-  if (exit_code == EXIT_FAILURE)
-    exit(EXIT_FAILURE);
+  if (exit_code != EXIT_SUCCESS)
+    exit(exit_code);
 }
 
 void help_long(void) {

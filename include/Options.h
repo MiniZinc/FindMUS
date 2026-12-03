@@ -58,7 +58,8 @@ public:
       Statistics& stats) const;
 
   void print(const std::string& msg) const;
-  // A warning: on stderr, or a MiniZinc JSON warning with --json-stream.
+  // An error or a warning: on stderr, or as MiniZinc JSON with --json-stream.
+  void error(const std::string& msg) const;
   void warning(const std::string& msg) const;
 };
 

@@ -374,6 +374,13 @@ static void check_solver_errors(const string &model) {
   std::ifstream saved(d + "/FINDMUS_failed_subproblem.fzn");
   if (!saved.is_open())
     fail("failed subproblem not saved: " + r.command, r.out);
+  r = run({model, "--json-stream", "--subsolver", "test.findmus.error"});
+  if (r.exit_code != 1 ||
+      !json_stream_has(r, {"\"type\": \"error\"", "\"message\": ",
+                           "solver reported an error"}))
+    fail("expected a MiniZinc JSON error and exit 1, got exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
 
   unsetenv("MZN_SOLVER_PATH");
   if (chdir(cwd) != 0)
@@ -450,9 +457,12 @@ static void check_timeouts(const string &model, const string &data) {
          r.out);
 }
 
-// A satisfiable model is a message, not an error: exit 0, and a JSON
-// comment with --json-stream.
-static void check_satisfiable(const string &satisfiable) {
+// Ends of a run other than finding MUSes: a satisfiable model is a message,
+// not an error (exit 0); an unsatisfiable background is an error (exit 1).
+// With --json-stream both are JSON, and so is everything else on stdout.
+static void check_early_exits(const string &satisfiable,
+                              const string &bad_background,
+                              const string &model) {
   Run r = run({satisfiable, "--no-progress"}, true);
   if (r.exit_code != 0 || r.out.find("satisfiable") == string::npos ||
       r.out.find("Error") != string::npos)
@@ -463,6 +473,26 @@ static void check_satisfiable(const string &satisfiable) {
   if (r.exit_code != 0 ||
       !json_stream_has(r, {"\"type\": \"comment\"", "satisfiable"}))
     fail("expected a JSON comment that the model is satisfiable, got exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+
+  r = run({bad_background, "--no-progress"}, true);
+  if (r.exit_code != 1 || r.out.find("Error: The background") == string::npos)
+    fail("expected a background error and exit 1, got exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+  r = run({bad_background, "--json-stream"});
+  if (r.exit_code != 1 ||
+      !json_stream_has(r, {"\"type\": \"error\"", "\"what\": ",
+                           "\"message\": \"The background"}))
+    fail("expected a MiniZinc JSON background error, got exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+
+  // A bad option prints its message and the usage on stderr only.
+  r = run({model, "--json-stream", "-n", "abc"});
+  if (r.exit_code != 1 || !r.out.empty())
+    fail("expected nothing on stdout and exit 1, got exit " +
              std::to_string(r.exit_code) + ": " + r.command,
          r.out);
 }
@@ -502,7 +532,8 @@ int main(int argc, char **argv) {
   check_model_errors(src + "/tests/models/missing_data.mzn");
   check_output_html(quoted);
   check_solver_errors(latin);
-  check_satisfiable(src + "/tests/models/satisfiable.mzn");
+  check_early_exits(src + "/tests/models/satisfiable.mzn",
+                    src + "/tests/models/bad_background.mzn", latin);
   const string pigeons = src + "/tests/models/pigeonhole.mzn";
   check_adapt_timelimit(pigeons, src + "/tests/models/pigeonhole_6.dzn");
   check_timeouts(pigeons, src + "/tests/models/pigeonhole_9.dzn");
