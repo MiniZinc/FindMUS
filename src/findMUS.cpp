@@ -167,19 +167,16 @@ SubProblem *createProblem(DriverOptions &dro, MUSEnumOptions &mo,
               << utils::join(args, " ") << std::endl;
           exit(EXIT_FAILURE);
         }
-      } catch (const MiniZinc::LocationException &e) {
-        std::cerr << std::endl;
-        std::cerr << e.loc() << ":" << std::endl;
-        std::cerr << e.what() << ": " << e.msg() << std::endl;
-        exit(EXIT_FAILURE);
-      } catch (const MiniZinc::Error &e) {
-        std::cerr << std::endl;
-        e.print(std::cerr);
-        exit(EXIT_FAILURE);
       } catch (const MiniZinc::Exception &e) {
-        std::cerr << std::endl;
-        std::string what = e.what();
-        std::cerr << what << (what.empty() ? "" : ": ") << e.msg() << std::endl;
+        // Report it the way the minizinc driver does: print() includes the
+        // location and lists every error when there are several, and json()
+        // gives the error objects the IDE understands.
+        if (dro.use_sections) {
+          e.json(std::cout);
+        } else {
+          std::cerr << std::endl;
+          e.print(std::cerr);
+        }
         exit(EXIT_FAILURE);
       } catch (const std::exception &e) {
         std::cerr << std::endl;

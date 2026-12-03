@@ -260,6 +260,37 @@ static void check_missing_oracle(const string &model) {
          "without:\n" + a.out + "\nwith:\n" + b.out);
 }
 
+// A model that does not compile reports every MiniZinc error with its
+// location, as plain text and, with --json-stream, as MiniZinc JSON errors.
+static void check_model_errors(const string &model) {
+  Run r = run({model, "--no-progress"}, true);
+  for (const string &var : {"`n'", "`m'"})
+    if (r.exit_code != 1 ||
+        r.out.find("variable " + var + " must be defined") == string::npos)
+      fail("expected the error for " + var + " and exit 1, got exit " +
+               std::to_string(r.exit_code) + ": " + r.command,
+           r.out);
+  if (r.out.find("missing_data.mzn:1.") == string::npos)
+    fail("no error location from: " + r.command, r.out);
+
+  r = run({model, "--json-stream"});
+  size_t errors = 0;
+  for (const string &l : lines(r.out)) {
+    if (!json_check::is_valid(l) || l[0] != '{') {
+      fail("invalid JSON line from: " + r.command, l);
+      return;
+    }
+    if (l.find("\"type\": \"error\"") != string::npos &&
+        l.find("\"location\"") != string::npos)
+      errors++;
+  }
+  if (r.exit_code != 1 || errors != 2)
+    fail("expected 2 located JSON errors and exit 1, got " +
+             std::to_string(errors) + " and exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+}
+
 int main(int argc, char **argv) {
   if (argc != 4) {
     std::cerr << "usage: e2e_tests <findMUS> <findmus.msc> <source dir>\n";
@@ -292,6 +323,7 @@ int main(int argc, char **argv) {
   check_solver_listing();
   check_brief_names(src + "/tests/models/named.mzn");
   check_missing_oracle(latin);
+  check_model_errors(src + "/tests/models/missing_data.mzn");
 
   if (failures) {
     std::cerr << failures << " end-to-end check(s) failed" << std::endl;
