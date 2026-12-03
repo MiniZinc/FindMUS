@@ -258,6 +258,56 @@ static void check_bad_options(const string &model) {
   }
 }
 
+// Bad option values, unknown options and wrong choices give a message and
+// the usage on stderr only, so a --json-stream on stdout stays clean.
+static void check_bad_option_streams(const string &model) {
+  const vector<vector<string>> cases = {
+      {"--bogus"},          {"--paramset", "nope"}, {"--depth", "deep"},
+      {"--shrink-alg", "x"}, {"--structure", "x"},  {"--filter-mode", "x"},
+      {"-n", "abc"},
+  };
+  for (const vector<string> &c : cases) {
+    vector<string> args = {model, "--no-progress", "--json-stream"};
+    args.insert(args.end(), c.begin(), c.end());
+    Run out = run(args), all = run(args, true);
+    if (out.exit_code != 1 || !out.out.empty())
+      fail("expected exit 1 and nothing on stdout, got exit " +
+               std::to_string(out.exit_code) + ": " + out.command,
+           out.out);
+    if (all.out.find("usage:") == string::npos)
+      fail("no usage on stderr: " + all.command, all.out);
+  }
+}
+
+// --help and --version exit 0, and both give the version that the solver
+// configuration (findmus.msc) states.
+static void check_help_and_version(const string &msc) {
+  std::ifstream f(msc);
+  std::stringstream ss;
+  ss << f.rdbuf();
+  std::smatch m;
+  const string text = ss.str();
+  if (!std::regex_search(text, m, std::regex("\"version\": \"([^\"]+)\""))) {
+    fail("no version in " + msc, text);
+    return;
+  }
+  const string version = m[1];
+
+  Run r = run({"--version"});
+  if (r.exit_code != 0 || r.out != "findMUS version " + version + "\n")
+    fail("--version: expected \"findMUS version " + version +
+             "\" and exit 0, got exit " + std::to_string(r.exit_code) + ": " +
+             r.command,
+         r.out);
+  r = run({"--help"});
+  if (r.exit_code != 0 || r.out.find("version: " + version) == string::npos ||
+      r.out.find("Default: no limit") == string::npos)
+    fail("--help: expected the help with version " + version +
+             " and exit 0, got exit " + std::to_string(r.exit_code) + ": " +
+             r.command,
+         r.out);
+}
+
 // --solvers and --solvers-json list the available solvers.
 static void check_solver_listing() {
   Run r = run({"--solvers"});
@@ -673,6 +723,8 @@ int main(int argc, char **argv) {
   check_leftover(latin);
   check_msc_flags(msc, latin);
   check_bad_options(latin);
+  check_bad_option_streams(latin);
+  check_help_and_version(msc);
   check_solver_listing();
   check_brief_names(src + "/tests/models/named.mzn");
   check_missing_oracle(latin);

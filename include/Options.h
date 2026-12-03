@@ -168,6 +168,7 @@ public:
 namespace OptionsHelper {
 void help_short(int exit_code = EXIT_SUCCESS);
 void help_long(void);
+void print_version(void);
 void parse(DriverOptions &d, MUSEnumOptions &m, int argc, const char **argv);
 void parse(DriverOptions &d, MUSEnumOptions &m,
            const std::vector<std::string> &args);
