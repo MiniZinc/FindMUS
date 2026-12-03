@@ -252,10 +252,9 @@ int main(int argc, const char **argv) {
   OptionsHelper::parse(dro, mo, argc, argv);
 
   if (dro.list_solvers || dro.list_solvers_json) {
-    std::fstream nullstream;
     MiniZinc::Timer timer;
-    MiniZinc::MznSolver solver(nullstream, std::cout, timer);
-    vector<string> args(3);
+    MiniZinc::MznSolver solver(std::cout, std::cerr, timer);
+    vector<string> args;
     args.push_back("--stdlib-dir");
     args.push_back(mo.mzn_stdlib_dir);
     if (dro.list_solvers)
