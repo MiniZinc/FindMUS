@@ -12,6 +12,21 @@ namespace HierMUS {
 static const char *const NOT_MINIMAL_NOTE =
     "Note: this set may not be minimal: a solver check timed out while it "
     "was being found.";
+static const char *const LEFTOVER_NOTE =
+    "Note: this set is not a MUS. The search stopped before shrinking it, so "
+    "it may have more constraints than needed.";
+
+// The note for a set of this kind, or nullptr for a MUS.
+static const char *kindNote(ConstraintSet::Kind kind) {
+  switch (kind) {
+  case ConstraintSet::MAY_NOT_BE_MINIMAL:
+    return NOT_MINIMAL_NOTE;
+  case ConstraintSet::LEFTOVER:
+    return LEFTOVER_NOTE;
+  default:
+    return nullptr;
+  }
+}
 
 std::ostream &operator<<(std::ostream &os, Statistics const &s) {
   os << "map: " << std::setw(6) << s.map_calls << "\tsat: " << std::setw(6)
@@ -41,9 +56,9 @@ void ConstraintSet::addConstraintInfo(const std::string &path,
   constraints[path].push_back(ci);
 }
 
-string ConstraintSet::getLongSummary(void) {
+string ConstraintSet::getLongSummary(Kind kind) {
   std::stringstream ss;
-  ss << getShortSummary();
+  ss << getShortSummary("\n", kind);
   ss << "\nTraces:" << std::endl;
 
   for (auto &ps : constraints) {
@@ -53,7 +68,7 @@ string ConstraintSet::getLongSummary(void) {
   return ss.str();
 }
 
-string ConstraintSet::getShortSummary(const string &sep) {
+string ConstraintSet::getShortSummary(const string &sep, Kind kind) {
   std::unordered_set<string> names;
   std::unordered_set<string> leaves;
   for (auto &ps : constraints) {
@@ -79,12 +94,15 @@ string ConstraintSet::getShortSummary(const string &sep) {
   vector<string> leaves_vec(leaves.begin(), leaves.end());
   std::stringstream shortSol;
 
-  shortSol << "MUS: " << utils::join(leaves_vec, " ") << sep
+  // Leftover sets get their own label, so that a program reading "MUS:"
+  // lines does not take one for a MUS.
+  shortSol << (kind == LEFTOVER ? "Leftover: " : "MUS: ")
+           << utils::join(leaves_vec, " ") << sep
            << "Brief: " << utils::join(names_vec, sep) << std::endl;
   return shortSol.str();
 }
 
-std::string ConstraintSet::getJSONSummary(bool may_not_be_minimal) {
+std::string ConstraintSet::getJSONSummary(Kind kind) {
   std::stringstream json;
   json << "{";
 
@@ -116,8 +134,10 @@ std::string ConstraintSet::getJSONSummary(bool may_not_be_minimal) {
       json << "," << std::endl;
   }
   json << "]," << std::endl;
-  json << "\"may_not_be_minimal\": "
-       << (may_not_be_minimal ? "true" : "false") << std::endl;
+  json << "\"may_not_be_minimal\": " << (kind != MUS ? "true" : "false")
+       << "," << std::endl;
+  json << "\"leftover\": " << (kind == LEFTOVER ? "true" : "false")
+       << std::endl;
 
   json << "}" << std::endl;
   return json.str();
@@ -167,8 +187,8 @@ std::string ConstraintSet::getHUMANSummary(const string &sep,
   return out.str();
 }
 
-std::string ConstraintSet::getHTMLSummary(MapDepth map_depth,
-                                          bool may_not_be_minimal) {
+std::string ConstraintSet::getHTMLSummary(MapDepth map_depth, Kind kind) {
+  const char *note = kindNote(kind);
   std::stringstream ss;
   std::unordered_set<string> paths;
   for (auto &ps : constraints) {
@@ -185,7 +205,7 @@ std::string ConstraintSet::getHTMLSummary(MapDepth map_depth,
      << "<a href=\"highlight:?" << utils::join(path_vec, "&")
      << "\">"
      << getHUMANSummary("<br/>", map_depth, true)
-     << (may_not_be_minimal ? string(NOT_MINIMAL_NOTE) + "<br/>" : "")
+     << (note ? string(note) + "<br/>" : "")
      << "</a></div>";
 
   return ss.str();
@@ -193,21 +213,22 @@ std::string ConstraintSet::getHTMLSummary(MapDepth map_depth,
 
 std::string ConstraintSet::getSummary(SubProblemOutputFormat format,
                                       MapDepth map_depth,
-                                      bool may_not_be_minimal) {
+                                      Kind kind) {
   std::stringstream ss;
   if (format == OUT_NORMAL) {
-    ss << getLongSummary();
+    ss << getLongSummary(kind);
   } else if (format == OUT_DEBUG) {
-    ss << getShortSummary();
+    ss << getShortSummary("\n", kind);
   } else if (format == OUT_HTML) {
-    ss << getHTMLSummary(map_depth, may_not_be_minimal);
+    ss << getHTMLSummary(map_depth, kind);
   } else if (format == OUT_JSON) {
-    ss << getJSONSummary(may_not_be_minimal);
+    ss << getJSONSummary(kind);
   } else if (format == OUT_HUMAN) {
     ss << getHUMANSummary("\n", map_depth);
   }
-  if (may_not_be_minimal && format != OUT_HTML && format != OUT_JSON)
-    ss << NOT_MINIMAL_NOTE << "\n";
+  const char *note = kindNote(kind);
+  if (note && format != OUT_HTML && format != OUT_JSON)
+    ss << note << "\n";
 
   return ss.str();
 }

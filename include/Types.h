@@ -126,23 +126,29 @@ public:
   ConstraintSet();
   void addConstraintInfo(const std::string &path, const ConstraintInfo &ci);
 
-  // With `may_not_be_minimal`, the summary says that a solver check timed
-  // out while the set was being found.
+  // What the set is, for the label and note that go with it.
+  enum Kind {
+    MUS,                // a MUS
+    MAY_NOT_BE_MINIMAL, // a MUS found after a solver check timed out
+    LEFTOVER            // the search stopped before shrinking it: not a MUS
+  };
+
   std::string getSummary(SubProblemOutputFormat format,
                          MapDepth map_depth = DEPTH_INSTANCE,
-                         bool may_not_be_minimal = false);
+                         Kind kind = MUS);
 
 private:
-  std::string getShortSummary(const std::string &sep = "\n");
+  std::string getShortSummary(const std::string &sep = "\n",
+                              Kind kind = MUS);
   // With `html`, names are escaped for HTML text; `sep` is written as is.
   std::string getHUMANSummary(const std::string &sep = "\n",
                               MapDepth map_depth = DEPTH_INSTANCE,
                               bool html = false);
 
-  std::string getLongSummary(void);
-  std::string getJSONSummary(bool may_not_be_minimal = false);
+  std::string getLongSummary(Kind kind = MUS);
+  std::string getJSONSummary(Kind kind = MUS);
   std::string getHTMLSummary(MapDepth map_depth = DEPTH_INSTANCE,
-                             bool may_not_be_minimal = false);
+                             Kind kind = MUS);
 };
 
 struct ShrunkSet {

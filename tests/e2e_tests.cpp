@@ -617,6 +617,31 @@ static void check_interrupt(const string &model, const string &data) {
   }
 }
 
+// A run that stops early prints the set it was working on as "Leftover:",
+// never as "MUS:", with a note that it is not a MUS.
+static void check_leftover(const string &model) {
+  // -t 1 stops the search before its first MUS. The start-up check also
+  // gets only 1 ms, so on a busy machine it can fail instead: try again.
+  Run r;
+  for (int attempt = 0; attempt < 5; attempt++) {
+    r = run({model, "-a", "-t", "1", "--no-progress", "--output-brief"}, true);
+    if (r.out.find("Cannot prove the model unsatisfiable") == string::npos)
+      break;
+  }
+  if (r.exit_code != 0 || count_prefix(r.out, "Leftover:") != 1)
+    fail("expected one Leftover: line and exit 0: " + r.command, r.out);
+  if (count_prefix(r.out, "MUS:") != 0)
+    fail("a leftover set was printed as a MUS: " + r.command, r.out);
+  if (r.out.find("Note: this set is not a MUS") == string::npos)
+    fail("leftover set has no note: " + r.command, r.out);
+
+  r = run({model, "-a", "-t", "1", "--no-progress", "--output-brief",
+           "--no-leftover"},
+          true);
+  if (count_prefix(r.out, "Leftover:") != 0)
+    fail("leftover printed despite --no-leftover: " + r.command, r.out);
+}
+
 int main(int argc, char **argv) {
   if (argc != 4) {
     std::cerr << "usage: e2e_tests <findMUS> <findmus.msc> <source dir>\n";
@@ -645,6 +670,7 @@ int main(int argc, char **argv) {
   check_output_json(quoted);
   check_enumerators(latin);
   check_seed(latin);
+  check_leftover(latin);
   check_msc_flags(msc, latin);
   check_bad_options(latin);
   check_solver_listing();
