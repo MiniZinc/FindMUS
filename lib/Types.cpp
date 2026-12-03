@@ -9,6 +9,10 @@
 
 namespace HierMUS {
 
+static const char *const NOT_MINIMAL_NOTE =
+    "Note: this set may not be minimal: a solver check timed out while it "
+    "was being found.";
+
 std::ostream &operator<<(std::ostream &os, Statistics const &s) {
   os << "map: " << std::setw(6) << s.map_calls << "\tsat: " << std::setw(6)
      << s.sat_calls << "\ttotal: " << std::setw(6) << s.sat_calls + s.map_calls;
@@ -58,15 +62,11 @@ string ConstraintSet::getShortSummary(const string &sep) {
       std::stringstream ss;
       ss << n.name;
       if (!n.constraint_name.empty() || !n.expression_name.empty()) {
-        ss << "@{";
-        if (!n.constraint_name.empty()) {
-          ss << n.constraint_name;
-          if (!n.expression_name.empty()) {
-            ss << "@" << n.expression_name << "}";
-          }
-        } else if (!n.expression_name.empty()) {
-          ss << n.expression_name << "}";
-        }
+        // @{constraint@expression}, @{constraint} or @{expression}
+        ss << "@{" << n.constraint_name;
+        if (!n.constraint_name.empty() && !n.expression_name.empty())
+          ss << "@";
+        ss << n.expression_name << "}";
       }
       ss << ":(" << n.assigns << ")";
 
@@ -84,7 +84,7 @@ string ConstraintSet::getShortSummary(const string &sep) {
   return shortSol.str();
 }
 
-std::string ConstraintSet::getJSONSummary(void) {
+std::string ConstraintSet::getJSONSummary(bool may_not_be_minimal) {
   std::stringstream json;
   json << "{";
 
@@ -115,14 +115,19 @@ std::string ConstraintSet::getJSONSummary(void) {
     if (--remain)
       json << "," << std::endl;
   }
-  json << "]" << std::endl;
+  json << "]," << std::endl;
+  json << "\"may_not_be_minimal\": "
+       << (may_not_be_minimal ? "true" : "false") << std::endl;
 
   json << "}" << std::endl;
   return json.str();
 }
 
 std::string ConstraintSet::getHUMANSummary(const string &sep,
-                                           MapDepth map_depth) {
+                                           MapDepth map_depth, bool html) {
+  auto text = [html](const string &s) {
+    return html ? utils::escape_html(s) : s;
+  };
   std::map<string, std::set<string>> names;
 
   for (auto &pcs : constraints) {
@@ -153,45 +158,56 @@ std::string ConstraintSet::getHUMANSummary(const string &sep,
   std::stringstream out;
   out << "The following constraints are incompatible:" << sep;
   for (auto &np : names) {
-    out << " " << np.first << ":" << sep;
+    out << " " << text(np.first) << ":" << sep;
     for (auto &n : np.second) {
-      out << "  - " << n << sep;
+      out << "  - " << text(n) << sep;
     }
   }
   out << sep << std::flush;
   return out.str();
 }
 
-std::string ConstraintSet::getHTMLSummary(MapDepth map_depth) {
+std::string ConstraintSet::getHTMLSummary(MapDepth map_depth,
+                                          bool may_not_be_minimal) {
   std::stringstream ss;
   std::unordered_set<string> paths;
   for (auto &ps : constraints) {
     paths.insert(utils::generalizeLabel(ps.first, false, false));
   }
-  std::vector<string> path_vec(paths.begin(), paths.end());
+  // Inside the double-quoted href only & and " need escaping. Escaping just
+  // those, path by path, leaves the "&" between paths and every ordinary
+  // path (including operators such as '->') exactly as before.
+  std::vector<string> path_vec;
+  for (const string &path : paths)
+    path_vec.push_back(utils::escape(path, "&\"", {"&amp;", "&quot;"}));
 
   ss << "<div class=\"explanation\" style=\"border:1px solid black\">"
      << "<a href=\"highlight:?" << utils::join(path_vec, "&")
      << "\">"
-     << getHUMANSummary("<br/>", map_depth) << "</a></div>";
+     << getHUMANSummary("<br/>", map_depth, true)
+     << (may_not_be_minimal ? string(NOT_MINIMAL_NOTE) + "<br/>" : "")
+     << "</a></div>";
 
   return ss.str();
 }
 
 std::string ConstraintSet::getSummary(SubProblemOutputFormat format,
-                                      MapDepth map_depth) {
+                                      MapDepth map_depth,
+                                      bool may_not_be_minimal) {
   std::stringstream ss;
   if (format == OUT_NORMAL) {
     ss << getLongSummary();
   } else if (format == OUT_DEBUG) {
     ss << getShortSummary();
   } else if (format == OUT_HTML) {
-    ss << getHTMLSummary(map_depth);
+    ss << getHTMLSummary(map_depth, may_not_be_minimal);
   } else if (format == OUT_JSON) {
-    ss << getJSONSummary();
+    ss << getJSONSummary(may_not_be_minimal);
   } else if (format == OUT_HUMAN) {
     ss << getHUMANSummary("\n", map_depth);
   }
+  if (may_not_be_minimal && format != OUT_HTML && format != OUT_JSON)
+    ss << NOT_MINIMAL_NOTE << "\n";
 
   return ss.str();
 }

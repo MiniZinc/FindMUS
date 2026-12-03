@@ -74,7 +74,7 @@ void OldMUSEnumer::printMUS(void) {
     return;
   }
   if (!current_mus.empty()) {
-    mopts.solution(subProblem.getSolStr(current_mus));
+    reportMUS(current_mus);
   }
 }
 

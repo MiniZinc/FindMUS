@@ -95,6 +95,12 @@ static void test_escape_json() {
   }
 }
 
+static void test_escape_html() {
+  CHECK(utils::escape_html("plain 'x'") == "plain 'x'");
+  CHECK(utils::escape_html("a<b>&\"c\"") == "a&lt;b&gt;&amp;&quot;c&quot;");
+  CHECK(utils::escape_html("back\\slash") == "back\\slash");
+}
+
 static void test_json_check() {
   CHECK(json_check::is_valid("{\"a\": [1, -2.5e3, true, false, null, \"x\"]}"));
   CHECK(json_check::is_valid("  {}  "));
@@ -109,6 +115,7 @@ int main() {
   test_expanded_node_set_duplicate_insert();
   test_selection_union_overlap();
   test_escape_json();
+  test_escape_html();
   test_json_check();
 
   if (failures) {

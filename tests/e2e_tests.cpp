@@ -13,7 +13,9 @@
 #include <string>
 #include <vector>
 
+#include <sys/stat.h>
 #include <sys/wait.h>
+#include <unistd.h>
 
 #include "json_check.h"
 
@@ -48,13 +50,15 @@ struct Run {
 
 static string findmus;
 
-static Run run(const vector<string> &args) {
+// Runs findMUS and captures stdout, and also stderr when `with_stderr`.
+static Run run(const vector<string> &args, bool with_stderr = false) {
   Run r;
   r.command = quote(findmus);
   for (const string &a : args)
     r.command += " " + quote(a);
-  // stderr is not part of the contract being checked; keep the log quiet.
-  FILE *p = popen((r.command + " 2>/dev/null").c_str(), "r");
+  // Otherwise stderr is not part of what is checked; keep the log quiet.
+  FILE *p =
+      popen((r.command + (with_stderr ? " 2>&1" : " 2>/dev/null")).c_str(), "r");
   if (p == nullptr) {
     fail("could not run: " + r.command);
     return r;
@@ -129,6 +133,10 @@ static void check_output_json(const string &model) {
     string doc = r.out.substr(body, stop - body);
     if (!json_check::is_valid(doc))
       fail("invalid JSON block from: " + r.command, doc);
+    // Nothing timed out, so nothing is marked.
+    if (doc.find("\"may_not_be_minimal\": false") == string::npos)
+      fail("JSON block without \"may_not_be_minimal\": false: " + r.command,
+           doc);
     found++;
   }
   if (found == 0)
@@ -197,6 +205,237 @@ static void check_msc_flags(const string &msc_path, const string &model) {
     fail("only " + std::to_string(checked) + " options found in " + msc_path);
 }
 
+// Bad option values give a message and exit code 1. A crash also exits with 1
+// (MiniZinc's handler catches it), so the message is checked too.
+static void check_bad_options(const string &model) {
+  const vector<vector<string>> cases = {
+      {"-n", "abc"},  {"-n"},          {"-t", "10x"},
+      {"--depth"},    {"--depth", "2x"}, {"--paramset"},
+      {"--verbose-map", "-1"}, {"--solver-timelimit", "0"},
+  };
+  for (const vector<string> &c : cases) {
+    vector<string> args = {model, "--no-progress"};
+    args.insert(args.end(), c.begin(), c.end());
+    Run r = run(args, true);
+    if (r.exit_code != 1 || r.out.find("Option " + c[0]) == string::npos)
+      fail("expected an error naming " + c[0] + " and exit 1, got exit " +
+               std::to_string(r.exit_code) + ": " + r.command,
+           r.out);
+  }
+}
+
+// --solvers and --solvers-json list the available solvers.
+static void check_solver_listing() {
+  Run r = run({"--solvers"});
+  if (r.exit_code != 0 || r.out.find("Available solver") == string::npos)
+    fail("--solvers listed nothing: " + r.command, r.out);
+  r = run({"--solvers-json"});
+  if (r.exit_code != 0 || !json_check::is_valid(r.out) || r.out.find('[') != 0)
+    fail("--solvers-json did not print a JSON array: " + r.command, r.out);
+}
+
+// In brief output each name group @{...} is closed before the ":(" that
+// follows it.
+static void check_brief_names(const string &model) {
+  Run r = run({model, "--output-brief", "--no-progress"});
+  size_t groups = 0;
+  for (size_t at = r.out.find("@{"); at != string::npos;
+       at = r.out.find("@{", at + 2)) {
+    size_t colon = r.out.find(":(", at);
+    if (colon == string::npos || r.out[colon - 1] != '}') {
+      fail("unclosed @{ in brief output: " + r.command, r.out);
+      return;
+    }
+    groups++;
+  }
+  if (groups == 0)
+    fail("no named constraints in brief output: " + r.command, r.out);
+}
+
+// A missing oracle (.log) file is ignored; it must not drop the paths file,
+// which would change the reported constraints.
+static void check_missing_oracle(const string &model) {
+  const vector<string> common = {"--output-brief", "--no-progress",
+                                 "--no-stats"};
+  vector<string> plain = {model}, with_oracle = {model, "/nonexistent/x.log"};
+  plain.insert(plain.end(), common.begin(), common.end());
+  with_oracle.insert(with_oracle.end(), common.begin(), common.end());
+  Run a = run(plain), b = run(with_oracle);
+  if (a.exit_code != 0 || b.exit_code != 0 || a.out != b.out)
+    fail("missing oracle file changed the result: " + b.command,
+         "without:\n" + a.out + "\nwith:\n" + b.out);
+}
+
+// A model that does not compile reports every MiniZinc error with its
+// location, as plain text and, with --json-stream, as MiniZinc JSON errors.
+static void check_model_errors(const string &model) {
+  Run r = run({model, "--no-progress"}, true);
+  for (const string &var : {"`n'", "`m'"})
+    if (r.exit_code != 1 ||
+        r.out.find("variable " + var + " must be defined") == string::npos)
+      fail("expected the error for " + var + " and exit 1, got exit " +
+               std::to_string(r.exit_code) + ": " + r.command,
+           r.out);
+  if (r.out.find("missing_data.mzn:1.") == string::npos)
+    fail("no error location from: " + r.command, r.out);
+
+  r = run({model, "--json-stream"});
+  size_t errors = 0;
+  for (const string &l : lines(r.out)) {
+    if (!json_check::is_valid(l) || l[0] != '{') {
+      fail("invalid JSON line from: " + r.command, l);
+      return;
+    }
+    if (l.find("\"type\": \"error\"") != string::npos &&
+        l.find("\"location\"") != string::npos)
+      errors++;
+  }
+  if (r.exit_code != 1 || errors != 2)
+    fail("expected 2 located JSON errors and exit 1, got " +
+             std::to_string(errors) + " and exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+}
+
+// --output-html escapes names: once the tags findMUS writes are removed, no
+// '<' or '>' may be left.
+static void check_output_html(const string &model) {
+  Run r = run({model, "--output-html", "--no-progress", "--no-stats"});
+  const string start = "%%%mzn-html-start\n", end = "%%%mzn-html-end";
+  size_t pos = r.out.find(start);
+  size_t stop = pos == string::npos ? pos : r.out.find(end, pos);
+  if (r.exit_code != 0 || stop == string::npos) {
+    fail("no HTML block from: " + r.command, r.out);
+    return;
+  }
+  const string html = r.out.substr(pos + start.size(), stop - pos - start.size());
+  static const std::regex tags(
+      R"re(<div class="explanation" style="[^"]*">|<a href="[^"<>]*">|</a>|</div>|<br/>)re");
+  const string text = std::regex_replace(html, tags, "");
+  if (text.find_first_of("<>") != string::npos)
+    fail("unescaped HTML from: " + r.command, html);
+  if (text.find("&quot;different&quot;") == string::npos)
+    fail("constraint name missing from HTML: " + r.command, html);
+}
+
+// A solver error stops the run with exit 1 instead of counting the check as
+// satisfiable, which could silently lose MUSes. So do solver flags MiniZinc
+// rejects, and --oracle-only without an oracle.
+static void check_solver_errors(const string &model) {
+  char dir_template[] = "/tmp/findmus-e2e-XXXXXX";
+  const char *dir = mkdtemp(dir_template);
+  if (dir == nullptr) {
+    fail("cannot create a temporary directory");
+    return;
+  }
+  const string d = dir;
+  // A FlatZinc solver that reports an error for every model.
+  {
+    std::ofstream sh(d + "/error.sh");
+    sh << "#!/bin/sh\necho '=====ERROR====='\n";
+  }
+  chmod((d + "/error.sh").c_str(), 0755);
+  {
+    std::ofstream msc(d + "/error.msc");
+    msc << "{\"id\": \"test.findmus.error\", \"name\": \"Error\", "
+        << "\"version\": \"1.0\", \"executable\": \"" << d << "/error.sh\", "
+        << "\"supportsFzn\": true, \"needsSolns2Out\": true}\n";
+  }
+  // The failed subproblem is saved in the working directory.
+  char cwd[4096];
+  const bool have_cwd = getcwd(cwd, sizeof cwd) != nullptr;
+  if (!have_cwd || chdir(dir) != 0) {
+    fail("cannot change to " + d);
+    return;
+  }
+  setenv("MZN_SOLVER_PATH", dir, 1);
+
+  Run r = run({model, "--no-progress", "--subsolver", "test.findmus.error"},
+              true);
+  if (r.exit_code != 1 ||
+      r.out.find("solver reported an error") == string::npos)
+    fail("expected a solver error and exit 1, got exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+  std::ifstream saved(d + "/FINDMUS_failed_subproblem.fzn");
+  if (!saved.is_open())
+    fail("failed subproblem not saved: " + r.command, r.out);
+
+  unsetenv("MZN_SOLVER_PATH");
+  if (chdir(cwd) != 0)
+    fail("cannot change back to " + string(cwd));
+  for (const char *f : {"error.sh", "error.msc", "FINDMUS_failed_subproblem.fzn"})
+    std::remove((d + "/" + f).c_str());
+  rmdir(dir);
+
+  r = run({model, "--no-progress", "--solver-flags", "--no-such-flag"}, true);
+  if (r.exit_code != 1 || r.out.find("--no-such-flag") == string::npos)
+    fail("expected the bad solver flag to be reported and exit 1, got exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+
+  r = run({model, "--no-progress", "--oracle-only"}, true);
+  if (r.exit_code != 1 || r.out.find("--oracle-only") == string::npos)
+    fail("expected --oracle-only without an oracle to be refused, got exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+}
+
+// --adapt-timelimit leaves the checks at least 100 ms, so the slower checks
+// on the pigeonhole constraints do not time out and both MUSes are found.
+static void check_adapt_timelimit(const string &model, const string &data) {
+  Run r = run({model, data, "-a", "--output-brief", "--no-progress",
+               "--adapt-timelimit"});
+  size_t got = count_prefix(r.out, "MUS:");
+  if (r.exit_code != 0 || got != 2)
+    fail("expected 2 MUSes and exit 0, got " + std::to_string(got) +
+             " and exit " + std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+  if (r.out.find("Adapting solver time limit to: 100 ms") == string::npos)
+    fail("adapted limit not reported in ms: " + r.command, r.out);
+}
+
+// With 9 pigeons the pigeonhole checks take over a second, so with a 100 ms
+// limit they time out. Each MUS found after a timeout is marked as possibly
+// not minimal, and the run ends with a warning that MUSes may be missing.
+static void check_timeouts(const string &model, const string &data) {
+  const vector<string> common = {model, data, "-a", "--solver-timelimit",
+                                 "100"};
+  vector<string> args = common;
+  args.insert(args.end(), {"--output-brief", "--no-progress"});
+  Run r = run(args, true);
+  if (r.exit_code != 0 || count_prefix(r.out, "MUS:") == 0)
+    fail("expected a MUS and exit 0, got exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+  if (r.out.find("Note: this set may not be minimal") == string::npos)
+    fail("MUS found after a timeout not marked: " + r.command, r.out);
+  if (r.out.find("Warning: ") == string::npos ||
+      r.out.find("timed out") == string::npos)
+    fail("no warning about timed out checks: " + r.command, r.out);
+
+  args = common;
+  args.insert(args.end(), {"--json-stream", "--output-json"});
+  r = run(args);
+  bool warning = false, marked = false;
+  for (const string &l : lines(r.out)) {
+    if (!json_check::is_valid(l) || l[0] != '{') {
+      fail("invalid JSON line from: " + r.command, l);
+      return;
+    }
+    if (l.find("\"type\": \"warning\"") != string::npos)
+      warning = true;
+    if (l.find("\"type\": \"solution\"") != string::npos &&
+        l.find("\"may_not_be_minimal\": true") != string::npos)
+      marked = true;
+  }
+  if (r.exit_code != 0 || !warning || !marked)
+    fail("expected a JSON warning and a marked solution, got warning=" +
+             std::to_string(warning) + " marked=" + std::to_string(marked) +
+             " exit " + std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+}
+
 int main(int argc, char **argv) {
   if (argc != 4) {
     std::cerr << "usage: e2e_tests <findMUS> <findmus.msc> <source dir>\n";
@@ -225,6 +464,16 @@ int main(int argc, char **argv) {
   check_output_json(quoted);
   check_enumerators(latin);
   check_msc_flags(msc, latin);
+  check_bad_options(latin);
+  check_solver_listing();
+  check_brief_names(src + "/tests/models/named.mzn");
+  check_missing_oracle(latin);
+  check_model_errors(src + "/tests/models/missing_data.mzn");
+  check_output_html(quoted);
+  check_solver_errors(latin);
+  const string pigeons = src + "/tests/models/pigeonhole.mzn";
+  check_adapt_timelimit(pigeons, src + "/tests/models/pigeonhole_6.dzn");
+  check_timeouts(pigeons, src + "/tests/models/pigeonhole_9.dzn");
 
   if (failures) {
     std::cerr << failures << " end-to-end check(s) failed" << std::endl;

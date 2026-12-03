@@ -1,6 +1,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <set>
 #include <sstream>
 #include <string>
@@ -17,7 +18,20 @@ namespace HierMUS {
 using std::string;
 using std::vector;
 
-bool run_test(size_t id, const vector<string> &args, string path) {
+// What a run did, for comparing two runs of the same test.
+struct Trace {
+  vector<string> muses; // in the order found
+  int map_calls = 0;
+  int sat_calls = 0;
+  int restarts = 0;
+  bool operator==(const Trace &o) const {
+    return muses == o.muses && map_calls == o.map_calls &&
+           sat_calls == o.sat_calls && restarts == o.restarts;
+  }
+};
+
+bool run_test(size_t id, const vector<string> &args, string path,
+              Trace *trace = nullptr) {
   Statistics stats;
   DriverOptions dro;
   MUSEnumOptions mo(stats);
@@ -42,7 +56,11 @@ bool run_test(size_t id, const vector<string> &args, string path) {
       result = " BADMUS";
       break;
     }
-    if (!seen.insert(s.getLeaves()).second) {
+    std::set<string> leaves = s.getLeaves();
+    if (trace)
+      trace->muses.push_back(
+          utils::join(vector<string>(leaves.begin(), leaves.end()), " "));
+    if (!seen.insert(leaves).second) {
       result = " DUPMUS";
       break;
     }
@@ -54,6 +72,12 @@ bool run_test(size_t id, const vector<string> &args, string path) {
     result = " MISSED";
 
   const Statistics &mstats = me.getStatistics();
+  if (trace) {
+    trace->map_calls = mstats.map_calls;
+    trace->sat_calls = mstats.sat_calls;
+    trace->restarts = mstats.restarts;
+    return result == "PASS";
+  }
   std::cout << std::setw(2) << id << ": "
             << utils::join(
                    {
@@ -72,7 +96,13 @@ bool run_test(size_t id, const vector<string> &args, string path) {
   return result == "PASS";
 }
 
-bool run_tests(vector<size_t> ids) {
+struct TestCase {
+  vector<string> args;
+  string spec;
+};
+
+// Every combination of argument set and spec file, spec by spec.
+static vector<TestCase> test_table() {
   vector<vector<string>> test_args = {
     {"-t", "1000", "--paramset", "fzn", "--no-binarize", "--structure", "flat", "--shrink-alg", "map_lin"},
     {"-t", "1000", "--paramset", "fzn", "--structure", "flat", "--shrink-alg", "map_lin"},
@@ -95,24 +125,23 @@ bool run_tests(vector<size_t> ids) {
       specs + "dep.mus", specs + "indep.mus", specs + "hm5.mus",
       specs + "latin.mus", specs + "p1f.mus"};
 
-  struct tpair {
-    int args;
-    int spec;
-  };
+  vector<TestCase> tests;
+  for (const string &spec : spec_files)
+    for (const vector<string> &args : test_args)
+      tests.push_back({args, spec});
+  return tests;
+}
 
-  vector<struct tpair> tests;
+size_t count_tests() { return test_table().size(); }
 
-  for (int sf = 0; sf < spec_files.size(); sf++) {
-    for (int ta = 0; ta < test_args.size(); ta++) {
-      tests.push_back({ta, sf});
-    }
-  }
+void run_tests_traced(size_t id, Trace &trace) {
+  const vector<TestCase> tests = test_table();
+  const TestCase &t = tests.at(id);
+  run_test(id, t.args, t.spec, &trace);
+}
 
-  bool group_by_args = false;
-  if (group_by_args) {
-    std::sort(tests.begin(), tests.end(),
-              [](const tpair &a, const tpair &b) { return a.args < b.args; });
-  }
+bool run_tests(vector<size_t> ids) {
+  const vector<TestCase> tests = test_table();
 
   if (ids.empty()) {
     for (int i = 0; i < tests.size(); i++) {
@@ -124,8 +153,8 @@ bool run_tests(vector<size_t> ids) {
   vector<string> fails;
 
   for (size_t id : ids) {
-    auto &t = tests.at(id);
-    bool result = run_test(id, test_args[t.args], spec_files[t.spec]);
+    const TestCase &t = tests.at(id);
+    bool result = run_test(id, t.args, t.spec);
     if (!result)
       fails.push_back(std::to_string(id));
     all_pass = all_pass && result;
@@ -140,9 +169,43 @@ bool run_tests(vector<size_t> ids) {
 
   return all_pass;
 }
+// Runs every test twice, with the heap rearranged in between, and fails if
+// any run differs. The search must not depend on where nodes are allocated.
+bool check_determinism(size_t ntests) {
+  vector<size_t> differing;
+  for (size_t id = 0; id < ntests; id++) {
+    Trace first, second;
+    run_tests_traced(id, first);
+    {
+      // Allocate blocks of assorted sizes and free every other one, leaving
+      // holes that later allocations may fill.
+      vector<std::unique_ptr<char[]>> junk;
+      for (size_t k = 0; k < 2000; k++)
+        junk.emplace_back(new char[1 + (k * 7919 + id * 104729) % 4096]);
+      for (size_t k = 0; k < junk.size(); k += 2)
+        junk[k].reset();
+      run_tests_traced(id, second);
+    }
+    if (!(first == second))
+      differing.push_back(id);
+  }
+  std::cout << "Determinism: " << ntests - differing.size() << "/" << ntests
+            << " tests repeat exactly";
+  if (!differing.empty()) {
+    vector<string> ids;
+    for (size_t id : differing)
+      ids.push_back(std::to_string(id));
+    std::cout << "; differ: " << utils::join(ids, " ");
+  }
+  std::cout << std::endl;
+  return differing.empty();
+}
 } // namespace HierMUS
 
 int main(int argc, char **argv) {
+  if (argc == 2 && std::string(argv[1]) == "--determinism")
+    return HierMUS::check_determinism(HierMUS::count_tests()) ? EXIT_SUCCESS
+                                                              : EXIT_FAILURE;
   std::vector<size_t> ids;
   size_t i = 1;
   while (i < argc) {

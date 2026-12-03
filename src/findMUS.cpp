@@ -96,6 +96,21 @@ static void run(DriverOptions &dro, MUSEnumOptions &mo, MusEnumerator &me) {
     me.printMUS();
   }
 
+  if (me.unknownChecks() > 0) {
+    std::stringstream ss;
+    ss << me.unknownChecks()
+       << " solver check(s) timed out and were counted as satisfiable, so "
+          "MUSes may be missing and those marked may not be minimal. Raise "
+          "--solver-timelimit (now "
+       << std::chrono::duration_cast<std::chrono::milliseconds>(
+              mo.subproblem_solver_time_limit)
+              .count()
+       << " ms)"
+       << (mo.subproblem_adapt_time_limit ? " or drop --adapt-timelimit" : "")
+       << ".";
+    dro.warning(ss.str());
+  }
+
   dro.print_progress(100.0);
   if(dro.output_stats) {
     dro.print_totals(start_time, stats);
@@ -167,19 +182,16 @@ SubProblem *createProblem(DriverOptions &dro, MUSEnumOptions &mo,
               << utils::join(args, " ") << std::endl;
           exit(EXIT_FAILURE);
         }
-      } catch (const MiniZinc::LocationException &e) {
-        std::cerr << std::endl;
-        std::cerr << e.loc() << ":" << std::endl;
-        std::cerr << e.what() << ": " << e.msg() << std::endl;
-        exit(EXIT_FAILURE);
-      } catch (const MiniZinc::Error &e) {
-        std::cerr << std::endl;
-        e.print(std::cerr);
-        exit(EXIT_FAILURE);
       } catch (const MiniZinc::Exception &e) {
-        std::cerr << std::endl;
-        std::string what = e.what();
-        std::cerr << what << (what.empty() ? "" : ": ") << e.msg() << std::endl;
+        // Report it the way the minizinc driver does: print() includes the
+        // location and lists every error when there are several, and json()
+        // gives the error objects the IDE understands.
+        if (dro.use_sections) {
+          e.json(std::cout);
+        } else {
+          std::cerr << std::endl;
+          e.print(std::cerr);
+        }
         exit(EXIT_FAILURE);
       } catch (const std::exception &e) {
         std::cerr << std::endl;
@@ -208,7 +220,7 @@ SubProblem *createProblem(DriverOptions &dro, MUSEnumOptions &mo,
       if (!checkpath.is_open()) {
         std::cerr << "Warning: Oracle file " << dro.oraclepath << " not found."
                   << std::endl;
-        dro.pathpath = "";
+        dro.oraclepath = "";
       }
     }
     if (dro.pathpath.empty()) {
@@ -252,10 +264,9 @@ int main(int argc, const char **argv) {
   OptionsHelper::parse(dro, mo, argc, argv);
 
   if (dro.list_solvers || dro.list_solvers_json) {
-    std::fstream nullstream;
     MiniZinc::Timer timer;
-    MiniZinc::MznSolver solver(nullstream, std::cout, timer);
-    vector<string> args(3);
+    MiniZinc::MznSolver solver(std::cout, std::cerr, timer);
+    vector<string> args;
     args.push_back("--stdlib-dir");
     args.push_back(mo.mzn_stdlib_dir);
     if (dro.list_solvers)
@@ -318,15 +329,21 @@ int main(int argc, const char **argv) {
 
   mo.subproblem_native_shrink = native_shrink; // Restore native setting
   if (mo.subproblem_adapt_time_limit) {
-    auto scaled_unsat_time = 1.5 * check_unsat_time;
-    mo.subproblem_solver_time_limit =
-        scaled_unsat_time.count() < mo.subproblem_solver_time_limit.count()
-            ? scaled_unsat_time
-            : mo.subproblem_solver_time_limit;
+    // 1.5 times the first check, but at least 100 ms: a model that fails
+    // straight away can still have subsets that take much longer, and a
+    // check that times out counts as satisfiable. Never above the solver
+    // time limit the user gave.
+    const std::chrono::duration<double> floor = std::chrono::milliseconds(100);
+    auto adapted = std::max<std::chrono::duration<double>>(
+        1.5 * check_unsat_time, floor);
+    if (adapted < mo.subproblem_solver_time_limit)
+      mo.subproblem_solver_time_limit = adapted;
     std::stringstream ss;
     ss << "%% Adapting solver time limit to: "
-      << std::chrono::duration_cast<std::chrono::seconds>(
-          mo.subproblem_solver_time_limit).count();
+       << std::chrono::duration_cast<std::chrono::milliseconds>(
+              mo.subproblem_solver_time_limit)
+              .count()
+       << " ms";
     dro.print(ss.str());
   }
 

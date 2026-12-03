@@ -126,17 +126,23 @@ public:
   ConstraintSet();
   void addConstraintInfo(const std::string &path, const ConstraintInfo &ci);
 
+  // With `may_not_be_minimal`, the summary says that a solver check timed
+  // out while the set was being found.
   std::string getSummary(SubProblemOutputFormat format,
-                         MapDepth map_depth = DEPTH_INSTANCE);
+                         MapDepth map_depth = DEPTH_INSTANCE,
+                         bool may_not_be_minimal = false);
 
 private:
   std::string getShortSummary(const std::string &sep = "\n");
+  // With `html`, names are escaped for HTML text; `sep` is written as is.
   std::string getHUMANSummary(const std::string &sep = "\n",
-                              MapDepth map_depth = DEPTH_INSTANCE);
+                              MapDepth map_depth = DEPTH_INSTANCE,
+                              bool html = false);
 
   std::string getLongSummary(void);
-  std::string getJSONSummary(void);
-  std::string getHTMLSummary(MapDepth map_depth = DEPTH_INSTANCE);
+  std::string getJSONSummary(bool may_not_be_minimal = false);
+  std::string getHTMLSummary(MapDepth map_depth = DEPTH_INSTANCE,
+                             bool may_not_be_minimal = false);
 };
 
 struct ShrunkSet {

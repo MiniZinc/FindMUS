@@ -151,6 +151,7 @@ bool HierMUSEnumer::searchDeferred() {
     log("Reporting a set dropped by the restart");
     current_mus = d.selection;
     current_mus.setMinimal(true);
+    current_is_deferred = true;
     recordMUS(current_mus);
     return true;
   }
@@ -159,6 +160,7 @@ bool HierMUSEnumer::searchDeferred() {
 
 bool HierMUSEnumer::search() {
   current_mus = empty_selection;
+  current_is_deferred = false;
   while (!mopts.timedOut()) {
     if (inner_enum->search()) {
       if (frontier_idx != -1) {
@@ -195,7 +197,10 @@ void HierMUSEnumer::printMUS(void) {
     return;
   }
   if (!current_mus.empty()) {
-    mopts.solution(subProblem.getSolStr(current_mus));
+    // A dropped set is a MUS only if every check before it was exact; it
+    // was found before the MUSes it is compared with, so any timeout counts.
+    reportMUS(current_mus,
+              current_is_deferred && subProblem.unknownChecks() > 0);
   }
 }
 
