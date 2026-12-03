@@ -208,7 +208,7 @@ SubProblem *createProblem(DriverOptions &dro, MUSEnumOptions &mo,
       if (!checkpath.is_open()) {
         std::cerr << "Warning: Oracle file " << dro.oraclepath << " not found."
                   << std::endl;
-        dro.pathpath = "";
+        dro.oraclepath = "";
       }
     }
     if (dro.pathpath.empty()) {
