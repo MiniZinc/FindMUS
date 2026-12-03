@@ -207,7 +207,7 @@ static void check_bad_options(const string &model) {
   const vector<vector<string>> cases = {
       {"-n", "abc"},  {"-n"},          {"-t", "10x"},
       {"--depth"},    {"--depth", "2x"}, {"--paramset"},
-      {"--verbose-map", "-1"},
+      {"--verbose-map", "-1"}, {"--solver-timelimit", "0"},
   };
   for (const vector<string> &c : cases) {
     vector<string> args = {model, "--no-progress"};
@@ -377,6 +377,20 @@ static void check_solver_errors(const string &model) {
          r.out);
 }
 
+// --adapt-timelimit leaves the checks at least 100 ms, so the slower checks
+// on the pigeonhole constraints do not time out and both MUSes are found.
+static void check_adapt_timelimit(const string &model) {
+  Run r = run({model, "-a", "--output-brief", "--no-progress",
+               "--adapt-timelimit"});
+  size_t got = count_prefix(r.out, "MUS:");
+  if (r.exit_code != 0 || got != 2)
+    fail("expected 2 MUSes and exit 0, got " + std::to_string(got) +
+             " and exit " + std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+  if (r.out.find("Adapting solver time limit to: 100 ms") == string::npos)
+    fail("adapted limit not reported in ms: " + r.command, r.out);
+}
+
 int main(int argc, char **argv) {
   if (argc != 4) {
     std::cerr << "usage: e2e_tests <findMUS> <findmus.msc> <source dir>\n";
@@ -412,6 +426,7 @@ int main(int argc, char **argv) {
   check_model_errors(src + "/tests/models/missing_data.mzn");
   check_output_html(quoted);
   check_solver_errors(latin);
+  check_adapt_timelimit(src + "/tests/models/pigeonhole.mzn");
 
   if (failures) {
     std::cerr << failures << " end-to-end check(s) failed" << std::endl;

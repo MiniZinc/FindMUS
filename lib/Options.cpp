@@ -271,7 +271,8 @@ void help_long(void) {
       << "    Pass flags <f> to solver for SAT checking. Default: \"-time "
          "1000\"\n"
       << "  --adapt-timelimit\n"
-      << "    Base solver timelimit on solve time for sanity checks.\n"
+      << "    Set the solver timelimit to 1.5x the time of the first check,\n"
+      << "    but at least 100 ms.\n"
       << "    Maximum timelimit is provided by --solver-timelimit option\n"
       << "  --solver-timelimit <ms>, --subsolver-timelimit\n"
       << "    Hard time limit for solver in milliseconds. Default: 1000\n"
@@ -357,7 +358,10 @@ static int int_value(const string &option, const string &text,
   }
   if (used == 0 || used != text.size() || n < min) {
     std::cerr << "Option " << option << " needs a whole number"
-              << (min == 0 ? " (0 or more)" : "") << ", got: " << text << "\n";
+              << (min != std::numeric_limits<int>::min()
+                      ? " (" + std::to_string(min) + " or more)"
+                      : "")
+              << ", got: " << text << "\n";
     help_short(EXIT_FAILURE);
   }
   return n;
@@ -539,7 +543,7 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
     } else if (args[i] == "--subsolver-timelimit" ||
                args[i] == "--solver-timelimit") {
       mo.subproblem_solver_time_limit = std::chrono::duration<double>(
-          std::chrono::milliseconds(option_int(args, i)));
+          std::chrono::milliseconds(option_int(args, i, 1)));
     } else if (args[i] == "--adapt-timelimit") {
       mo.subproblem_adapt_time_limit = true;
     } else if (args[i] == "--depth") {

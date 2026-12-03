@@ -140,21 +140,20 @@ public:
     return dur > timelimit;
   }
 
-  void adjustSolverTimeout() {
-    if (timelimit.count() < 0)
-      return;
-    std::chrono::duration<double> elapsedTime =
-        std::chrono::system_clock::now() - stats.start_time;
-    std::chrono::duration<double> remainingTime = timelimit - elapsedTime;
-
-    if (remainingTime.count() < 0)
-      return;
-
-    if (remainingTime < subproblem_solver_time_limit) {
-      std::cerr << "Options: Tightening timeout to: " << remainingTime.count()
-                << " seconds" << std::endl;
-      subproblem_solver_time_limit = remainingTime;
+  // The time limit for the next solver check, in whole milliseconds: the
+  // solver time limit, cut to what is left of the overall limit (-t). Never
+  // 0, which solvers may read as "no limit".
+  long long checkTimeLimitMs() const {
+    std::chrono::duration<double> limit = subproblem_solver_time_limit;
+    if (timelimit.count() >= 0) {
+      std::chrono::duration<double> remaining =
+          timelimit - (std::chrono::system_clock::now() - stats.start_time);
+      if (remaining < limit)
+        limit = remaining;
     }
+    long long ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(limit).count();
+    return ms < 1 ? 1 : ms;
   }
 
   void solution(const std::string& msg) const;

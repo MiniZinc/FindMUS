@@ -314,15 +314,21 @@ int main(int argc, const char **argv) {
 
   mo.subproblem_native_shrink = native_shrink; // Restore native setting
   if (mo.subproblem_adapt_time_limit) {
-    auto scaled_unsat_time = 1.5 * check_unsat_time;
-    mo.subproblem_solver_time_limit =
-        scaled_unsat_time.count() < mo.subproblem_solver_time_limit.count()
-            ? scaled_unsat_time
-            : mo.subproblem_solver_time_limit;
+    // 1.5 times the first check, but at least 100 ms: a model that fails
+    // straight away can still have subsets that take much longer, and a
+    // check that times out counts as satisfiable. Never above the solver
+    // time limit the user gave.
+    const std::chrono::duration<double> floor = std::chrono::milliseconds(100);
+    auto adapted = std::max<std::chrono::duration<double>>(
+        1.5 * check_unsat_time, floor);
+    if (adapted < mo.subproblem_solver_time_limit)
+      mo.subproblem_solver_time_limit = adapted;
     std::stringstream ss;
     ss << "%% Adapting solver time limit to: "
-      << std::chrono::duration_cast<std::chrono::seconds>(
-          mo.subproblem_solver_time_limit).count();
+       << std::chrono::duration_cast<std::chrono::milliseconds>(
+              mo.subproblem_solver_time_limit)
+              .count()
+       << " ms";
     dro.print(ss.str());
   }
 
