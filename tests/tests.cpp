@@ -30,12 +30,20 @@ struct Trace {
   }
 };
 
-bool run_test(size_t id, const vector<string> &args, string path,
+// Replaces the value of every "-t" in the test table when set (--timelimit),
+// for slow runs such as under Valgrind, where 1 s is not enough for latin.
+static string timelimit_override;
+
+bool run_test(size_t id, const vector<string> &test_args, string path,
               Trace *trace = nullptr) {
   Statistics stats;
   DriverOptions dro;
   MUSEnumOptions mo(stats);
 
+  vector<string> args = test_args;
+  for (size_t k = 0; k + 1 < args.size(); k++)
+    if (args[k] == "-t" && !timelimit_override.empty())
+      args[k + 1] = timelimit_override;
   auto n_args = OptionsHelper::expandParamSet(args);
   OptionsHelper::parse(dro, mo, n_args);
 
@@ -215,10 +223,16 @@ int main(int argc, char **argv) {
   if (argc == 2 && std::string(argv[1]) == "--determinism")
     return HierMUS::check_determinism(HierMUS::count_tests()) ? EXIT_SUCCESS
                                                               : EXIT_FAILURE;
+  // Usage: tests [--timelimit <ms>] [id,id,...]
   std::vector<size_t> ids;
   size_t i = 1;
   while (i < argc) {
     std::string s = std::string(argv[i]);
+    if (s == "--timelimit" && i + 1 < argc) {
+      HierMUS::timelimit_override = argv[i + 1];
+      i += 2;
+      continue;
+    }
     auto tests = utils::split(s, ',');
     for (auto &t : tests) {
       ids.push_back(std::stoi(t));
