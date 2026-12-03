@@ -48,13 +48,15 @@ struct Run {
 
 static string findmus;
 
-static Run run(const vector<string> &args) {
+// Runs findMUS and captures stdout, and also stderr when `with_stderr`.
+static Run run(const vector<string> &args, bool with_stderr = false) {
   Run r;
   r.command = quote(findmus);
   for (const string &a : args)
     r.command += " " + quote(a);
-  // stderr is not part of the contract being checked; keep the log quiet.
-  FILE *p = popen((r.command + " 2>/dev/null").c_str(), "r");
+  // Otherwise stderr is not part of what is checked; keep the log quiet.
+  FILE *p =
+      popen((r.command + (with_stderr ? " 2>&1" : " 2>/dev/null")).c_str(), "r");
   if (p == nullptr) {
     fail("could not run: " + r.command);
     return r;
@@ -197,6 +199,67 @@ static void check_msc_flags(const string &msc_path, const string &model) {
     fail("only " + std::to_string(checked) + " options found in " + msc_path);
 }
 
+// Bad option values give a message and exit code 1. A crash also exits with 1
+// (MiniZinc's handler catches it), so the message is checked too.
+static void check_bad_options(const string &model) {
+  const vector<vector<string>> cases = {
+      {"-n", "abc"},  {"-n"},          {"-t", "10x"},
+      {"--depth"},    {"--depth", "2x"}, {"--paramset"},
+      {"--verbose-map", "-1"},
+  };
+  for (const vector<string> &c : cases) {
+    vector<string> args = {model, "--no-progress"};
+    args.insert(args.end(), c.begin(), c.end());
+    Run r = run(args, true);
+    if (r.exit_code != 1 || r.out.find("Option " + c[0]) == string::npos)
+      fail("expected an error naming " + c[0] + " and exit 1, got exit " +
+               std::to_string(r.exit_code) + ": " + r.command,
+           r.out);
+  }
+}
+
+// --solvers and --solvers-json list the available solvers.
+static void check_solver_listing() {
+  Run r = run({"--solvers"});
+  if (r.exit_code != 0 || r.out.find("Available solver") == string::npos)
+    fail("--solvers listed nothing: " + r.command, r.out);
+  r = run({"--solvers-json"});
+  if (r.exit_code != 0 || !json_check::is_valid(r.out) || r.out.find('[') != 0)
+    fail("--solvers-json did not print a JSON array: " + r.command, r.out);
+}
+
+// In brief output each name group @{...} is closed before the ":(" that
+// follows it.
+static void check_brief_names(const string &model) {
+  Run r = run({model, "--output-brief", "--no-progress"});
+  size_t groups = 0;
+  for (size_t at = r.out.find("@{"); at != string::npos;
+       at = r.out.find("@{", at + 2)) {
+    size_t colon = r.out.find(":(", at);
+    if (colon == string::npos || r.out[colon - 1] != '}') {
+      fail("unclosed @{ in brief output: " + r.command, r.out);
+      return;
+    }
+    groups++;
+  }
+  if (groups == 0)
+    fail("no named constraints in brief output: " + r.command, r.out);
+}
+
+// A missing oracle (.log) file is ignored; it must not drop the paths file,
+// which would change the reported constraints.
+static void check_missing_oracle(const string &model) {
+  const vector<string> common = {"--output-brief", "--no-progress",
+                                 "--no-stats"};
+  vector<string> plain = {model}, with_oracle = {model, "/nonexistent/x.log"};
+  plain.insert(plain.end(), common.begin(), common.end());
+  with_oracle.insert(with_oracle.end(), common.begin(), common.end());
+  Run a = run(plain), b = run(with_oracle);
+  if (a.exit_code != 0 || b.exit_code != 0 || a.out != b.out)
+    fail("missing oracle file changed the result: " + b.command,
+         "without:\n" + a.out + "\nwith:\n" + b.out);
+}
+
 int main(int argc, char **argv) {
   if (argc != 4) {
     std::cerr << "usage: e2e_tests <findMUS> <findmus.msc> <source dir>\n";
@@ -225,6 +288,10 @@ int main(int argc, char **argv) {
   check_output_json(quoted);
   check_enumerators(latin);
   check_msc_flags(msc, latin);
+  check_bad_options(latin);
+  check_solver_listing();
+  check_brief_names(src + "/tests/models/named.mzn");
+  check_missing_oracle(latin);
 
   if (failures) {
     std::cerr << failures << " end-to-end check(s) failed" << std::endl;
