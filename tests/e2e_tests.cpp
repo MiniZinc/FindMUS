@@ -497,6 +497,42 @@ static void check_early_exits(const string &satisfiable,
          r.out);
 }
 
+// --seed changes the random choices of the map_qx shrink, so the search
+// takes a different path (other solver call counts) to the same MUSes; the
+// same seed, or none, repeats a run exactly.
+static void check_seed(const string &model) {
+  // The MUSes found, in order, and the solver call counts (not the time).
+  auto stats = [](const Run &r) {
+    string key;
+    for (const string &l : lines(r.out))
+      if (l.compare(0, 4, "MUS:") == 0)
+        key += l + "\n";
+    size_t at = r.out.find("map:");
+    return at == string::npos ? key : key + r.out.substr(at);
+  };
+  const vector<string> common = {model, "-a", "--output-brief", "--no-progress",
+                                 "--paramset", "fzn"};
+  Run plain = run(common), again = run(common);
+  if (stats(plain) != stats(again))
+    fail("two runs without --seed differ: " + plain.command,
+         plain.out + "\n---\n" + again.out);
+  bool changed = false;
+  for (const char *seed : {"1", "2", "3"}) {
+    vector<string> args = common;
+    args.insert(args.end(), {"--seed", seed});
+    Run r = run(args), r2 = run(args);
+    if (r.exit_code != 0 || count_prefix(r.out, "MUS:") != 12)
+      fail("expected 12 MUSes and exit 0: " + r.command, r.out);
+    if (stats(r) != stats(r2))
+      fail("the same seed gave different searches: " + r.command,
+           r.out + "\n---\n" + r2.out);
+    changed = changed || stats(r) != stats(plain);
+  }
+  if (!changed)
+    fail("--seed made no difference to the search: " + plain.command,
+         plain.out);
+}
+
 int main(int argc, char **argv) {
   if (argc != 4) {
     std::cerr << "usage: e2e_tests <findMUS> <findmus.msc> <source dir>\n";
@@ -524,6 +560,7 @@ int main(int argc, char **argv) {
 
   check_output_json(quoted);
   check_enumerators(latin);
+  check_seed(latin);
   check_msc_flags(msc, latin);
   check_bad_options(latin);
   check_solver_listing();

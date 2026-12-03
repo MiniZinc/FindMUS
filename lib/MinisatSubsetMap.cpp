@@ -64,6 +64,8 @@ void createVars(Minisat::Solver &solver, Minisat::vec<Minisat::Var> &arr,
 
 MinisatSubsetMap::MinisatSubsetMap(SubProblem *prob, MUSEnumOptions &mo)
     : SubsetMap{prob, mo}, leaves_top{0}, branches_top{0} {
+  if (mo.map_seed > 0)
+    solver.random_seed = mo.map_seed;
   std::chrono::time_point<std::chrono::system_clock> build_start =
       std::chrono::system_clock::now();
   const MapNode &tree = prob->getTree();

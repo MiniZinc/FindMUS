@@ -279,7 +279,8 @@ void help_long(void) {
       << "    Enable restart to flat mode if large run of sat sets "
          "encountered\n"
       << "  --seed <n>\n"
-      << "    Set random seed\n"
+      << "    Seed (1 or more) for the random choices of the map_qx shrink.\n"
+      << "    Default: a fixed seed, so runs repeat exactly\n"
       << "  --remus\n"
       << "    Use ReMUS instead of MARCO. A hierarchical mode has not been\n"
       << "    implemented. This should be used with '--no-binarize --structure "
@@ -550,7 +551,7 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
     } else if (args[i] == "--no-leftover") {
       mo.print_leftover = false;
     } else if (args[i] == "--seed") {
-      mo.setRandSeed(option_int(args, i));
+      mo.map_seed = option_int(args, i, 1);
     } else if (args[i] == "--remus") {
       mo.map_enumeration_alg = ALG_REMUS;
     } else if (args[i] == "--solvers") {
