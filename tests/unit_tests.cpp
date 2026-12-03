@@ -1,9 +1,12 @@
 // Unit tests for small pieces of the library that do not need a solver.
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
 
+#include "NamePathMap.h"
 #include "Node.h"
 #include "Selection.h"
 #include "json_check.h"
@@ -101,6 +104,31 @@ static void test_escape_html() {
   CHECK(utils::escape_html("back\\slash") == "back\\slash");
 }
 
+// Names of constraints that are not in a paths file are their numbers, in
+// any order of asking (a higher number first used to read past the end).
+static void test_name_path_map_names() {
+  NamePathMap m;
+  CHECK(m.getName(5) == "5");
+  CHECK(m.getName(0) == "0");
+  CHECK(m.getName(100) == "100");
+  CHECK(m.getName(5) == "5");
+}
+
+// Blank lines in a paths file are skipped.
+static void test_name_path_map_blank_lines() {
+  const std::filesystem::path p =
+      std::filesystem::temp_directory_path() / "findmus_unit_test.paths";
+  {
+    std::ofstream f(p);
+    f << "0\tc0\tpathA\n\n   \n1\tc1\tpathB\n\n";
+  }
+  NamePathMap m(p.string());
+  CHECK(m.getNCons() == 2);
+  CHECK(m.getPath("0") == "pathA");
+  CHECK(m.getPath("1") == "pathB");
+  std::filesystem::remove(p);
+}
+
 static void test_json_check() {
   CHECK(json_check::is_valid("{\"a\": [1, -2.5e3, true, false, null, \"x\"]}"));
   CHECK(json_check::is_valid("  {}  "));
@@ -116,6 +144,8 @@ int main() {
   test_selection_union_overlap();
   test_escape_json();
   test_escape_html();
+  test_name_path_map_names();
+  test_name_path_map_blank_lines();
   test_json_check();
 
   if (failures) {

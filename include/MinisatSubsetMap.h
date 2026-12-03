@@ -61,6 +61,7 @@ public:
   void block(Minisat::vec<Minisat::Lit> &blockClause);
   void blockSupersets(const Selection &selection);
   void blockSubsets(const Selection &selection);
+  void blockSubsetsMissingANode(const Selection &selection);
 };
 
 } // namespace HierMUS

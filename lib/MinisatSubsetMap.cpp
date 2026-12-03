@@ -64,6 +64,8 @@ void createVars(Minisat::Solver &solver, Minisat::vec<Minisat::Var> &arr,
 
 MinisatSubsetMap::MinisatSubsetMap(SubProblem *prob, MUSEnumOptions &mo)
     : SubsetMap{prob, mo}, leaves_top{0}, branches_top{0} {
+  if (mo.map_seed > 0)
+    solver.random_seed = mo.map_seed;
   std::chrono::time_point<std::chrono::system_clock> build_start =
       std::chrono::system_clock::now();
   const MapNode &tree = prob->getTree();
@@ -297,6 +299,30 @@ void MinisatSubsetMap::blockSubsets(const Selection &selection) {
   }
 
   block(blockClause);
+}
+
+void MinisatSubsetMap::blockSubsetsMissingANode(const Selection &selection) {
+  // One clause per selected node g: a new selection must touch g, or touch
+  // something outside `selection`.
+  Minisat::vec<Minisat::Lit> outside;
+  for (const MapNode *node : selection.const_excluded())
+    outside.push(node->var.isLeaf ? mkLit(node->var.leaf)
+                                  : mkLit(node->var.disj));
+  if (mopts.verbose_map)
+    log("SubsetMap: Subset block per node: " +
+        std::to_string(selection.const_selected().size()));
+  // A temporary block is one entry on tempStack, so all clauses share it.
+  if (tempBlocking) {
+    int control = solver.newVar(Minisat::l_Undef, false);
+    tempStack.push_back(mkLit(control));
+    outside.push(~mkLit(control));
+  }
+  for (const MapNode *g : selection.const_selected()) {
+    Minisat::vec<Minisat::Lit> blockClause;
+    outside.copyTo(blockClause);
+    blockClause.push(g->var.isLeaf ? mkLit(g->var.leaf) : mkLit(g->var.disj));
+    block(blockClause);
+  }
 }
 
 Selection MinisatSubsetMap::getRootSelector() {

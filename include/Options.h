@@ -58,7 +58,8 @@ public:
       Statistics& stats) const;
 
   void print(const std::string& msg) const;
-  // A warning: on stderr, or a MiniZinc JSON warning with --json-stream.
+  // An error or a warning: on stderr, or as MiniZinc JSON with --json-stream.
+  void error(const std::string& msg) const;
   void warning(const std::string& msg) const;
 };
 
@@ -117,22 +118,13 @@ public:
 
   Statistics &stats;
 
-  int rand_seed;
-  std::default_random_engine rand_generator;
-  std::uniform_int_distribution<int> rand_bin;
+  // Seed for the map solver's random choices (map_qx shrink); 0 keeps
+  // Minisat's fixed default, so runs repeat exactly.
+  int map_seed = 0;
 
   MUSEnumOptions() = delete;
-  MUSEnumOptions(Statistics &s)
-      : timelimit{-1}, stats(s), rand_seed((int)time(NULL)),
-        rand_generator(rand_seed), rand_bin(0, 1) {}
+  MUSEnumOptions(Statistics &s) : timelimit{-1}, stats(s) {}
   MUSEnumOptions &operator=(const MUSEnumOptions &mo) = delete;
-
-  void setRandSeed(int s) {
-    rand_seed = s;
-    rand_generator.seed(rand_seed);
-  }
-
-  bool getRandBool(void) { return rand_bin(rand_generator) == 1; }
 
   bool timedOut() {
     if (timelimit.count() < 0)

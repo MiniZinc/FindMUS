@@ -177,9 +177,8 @@ SubProblem *createProblem(DriverOptions &dro, MUSEnumOptions &mo,
       try {
         if (solver.run(args_vec, "", "minizinc") ==
             MiniZinc::SolverInstance::ERROR) {
-          std::cerr
-              << "FznSubProblem:\tError: Failed to compile model with args:\t"
-              << utils::join(args, " ") << std::endl;
+          dro.error("Failed to compile model with args: " +
+                    utils::join(args, " "));
           exit(EXIT_FAILURE);
         }
       } catch (const MiniZinc::Exception &e) {
@@ -194,12 +193,10 @@ SubProblem *createProblem(DriverOptions &dro, MUSEnumOptions &mo,
         }
         exit(EXIT_FAILURE);
       } catch (const std::exception &e) {
-        std::cerr << std::endl;
-        std::cerr << e.what() << std::endl;
+        dro.error(e.what());
         exit(EXIT_FAILURE);
       } catch (...) {
-        std::cerr << std::endl;
-        std::cerr << "  UNKNOWN EXCEPTION." << std::endl;
+        dro.error("Unknown exception while compiling the model");
         exit(EXIT_FAILURE);
       }
     }
@@ -218,8 +215,7 @@ SubProblem *createProblem(DriverOptions &dro, MUSEnumOptions &mo,
     if (!dro.oraclepath.empty()) {
       std::ifstream checkpath(dro.oraclepath);
       if (!checkpath.is_open()) {
-        std::cerr << "Warning: Oracle file " << dro.oraclepath << " not found."
-                  << std::endl;
+        dro.warning("Oracle file " + dro.oraclepath + " not found.");
         dro.oraclepath = "";
       }
     }
@@ -230,10 +226,9 @@ SubProblem *createProblem(DriverOptions &dro, MUSEnumOptions &mo,
     {
       std::ifstream checkpath(dro.pathpath);
       if (!checkpath.is_open()) {
-        std::cerr << "Warning: Path file " << dro.pathpath
-                  << " not found. Compile with --output-paths to produce "
-                     ".paths file. Using flat hierarchy."
-                  << std::endl;
+        dro.warning("Path file " + dro.pathpath +
+                    " not found. Compile with --output-paths to produce "
+                    ".paths file. Using flat hierarchy.");
         dro.pathpath = "";
       }
     }
@@ -308,12 +303,12 @@ int main(int argc, const char **argv) {
   if (problem->check(
           me->getRootSelector())) { // If unsat isn't proven, check returns SAT
     if (problem->provedSAT()) {
-      std::cerr << "Error: Model is Satisfiable" << std::endl;
+      // Not a failure: there is simply nothing to explain.
+      dro.print("The model is satisfiable, so it has no MUS to find.");
       return EXIT_SUCCESS;
     } else {
-      std::cerr << "Error: Cannot prove UNSAT within solver timelimit. "
-                << "Set a larger timeout with the '--subsolver-timelimit' argument."
-                << std::endl;
+      dro.error("Cannot prove the model unsatisfiable within the solver time "
+                "limit. Set a larger limit with --solver-timelimit.");
     }
     return EXIT_FAILURE;
   }
@@ -322,8 +317,8 @@ int main(int argc, const char **argv) {
 
   // Is the background satisfiable:
   if (!problem->check(Selection())) {
-    std::cerr << "Background is not satisfiable, exiting. "
-              << "Try using --soft-defines." << std::endl;
+    dro.error("The background (the constraints that are always kept) is not "
+              "satisfiable, so no MUS can be found. Try --soft-defines.");
     return EXIT_FAILURE;
   }
 

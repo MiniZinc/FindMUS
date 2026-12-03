@@ -132,7 +132,10 @@ if(libminizinc_FOUND)
         set(LATIN ${CMAKE_SOURCE_DIR}/examples/minizinc/latin_squares/latin_squares.mzn)
 
         add_test(NAME valgrind-unit COMMAND ${VALGRIND_CMD} $<TARGET_FILE:unit_tests>)
-        add_test(NAME valgrind-oracle COMMAND ${VALGRIND_CMD} $<TARGET_FILE:tests>)
+        # The table's 1 s limit (-t) only guards against hangs; Valgrind is
+        # far slower, so allow each run a minute.
+        add_test(NAME valgrind-oracle COMMAND ${VALGRIND_CMD} $<TARGET_FILE:tests>
+                 --timelimit 60000)
         add_test(NAME valgrind-enumerate
                  COMMAND ${VALGRIND_CMD} $<TARGET_FILE:findMUS> ${LATIN}
                          -a --output-brief --no-progress)

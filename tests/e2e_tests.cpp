@@ -81,6 +81,20 @@ static vector<string> lines(const string &text) {
   return result;
 }
 
+// Every line is a JSON object, and one contains all of `needles`.
+static bool json_stream_has(const Run &r, const vector<string> &needles) {
+  bool found = false;
+  for (const string &l : lines(r.out)) {
+    if (!json_check::is_valid(l) || l[0] != '{')
+      return false;
+    bool all = true;
+    for (const string &n : needles)
+      all = all && l.find(n) != string::npos;
+    found = found || all;
+  }
+  return found;
+}
+
 static size_t count_prefix(const string &text, const string &prefix) {
   size_t n = 0;
   for (const string &l : lines(text))
@@ -152,6 +166,8 @@ static void check_enumerators(const string &model) {
       {"--use-old-enumer"},
       {"--paramset", "fzn", "--use-old-enumer"},
       {"--no-binarize", "--structure", "flat", "--remus"},
+      {"--remus"},
+      {"--remus", "--paramset", "fzn", "--shrink-alg", "lin"},
       {"--restarts"},
       {"--paramset", "fzn", "--restarts"},
   };
@@ -360,6 +376,13 @@ static void check_solver_errors(const string &model) {
   std::ifstream saved(d + "/FINDMUS_failed_subproblem.fzn");
   if (!saved.is_open())
     fail("failed subproblem not saved: " + r.command, r.out);
+  r = run({model, "--json-stream", "--subsolver", "test.findmus.error"});
+  if (r.exit_code != 1 ||
+      !json_stream_has(r, {"\"type\": \"error\"", "\"message\": ",
+                           "solver reported an error"}))
+    fail("expected a MiniZinc JSON error and exit 1, got exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
 
   unsetenv("MZN_SOLVER_PATH");
   if (chdir(cwd) != 0)
@@ -436,6 +459,82 @@ static void check_timeouts(const string &model, const string &data) {
          r.out);
 }
 
+// Ends of a run other than finding MUSes: a satisfiable model is a message,
+// not an error (exit 0); an unsatisfiable background is an error (exit 1).
+// With --json-stream both are JSON, and so is everything else on stdout.
+static void check_early_exits(const string &satisfiable,
+                              const string &bad_background,
+                              const string &model) {
+  Run r = run({satisfiable, "--no-progress"}, true);
+  if (r.exit_code != 0 || r.out.find("satisfiable") == string::npos ||
+      r.out.find("Error") != string::npos)
+    fail("expected a message that the model is satisfiable and exit 0, got "
+         "exit " + std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+  r = run({satisfiable, "--json-stream"});
+  if (r.exit_code != 0 ||
+      !json_stream_has(r, {"\"type\": \"comment\"", "satisfiable"}))
+    fail("expected a JSON comment that the model is satisfiable, got exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+
+  r = run({bad_background, "--no-progress"}, true);
+  if (r.exit_code != 1 || r.out.find("Error: The background") == string::npos)
+    fail("expected a background error and exit 1, got exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+  r = run({bad_background, "--json-stream"});
+  if (r.exit_code != 1 ||
+      !json_stream_has(r, {"\"type\": \"error\"", "\"what\": ",
+                           "\"message\": \"The background"}))
+    fail("expected a MiniZinc JSON background error, got exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+
+  // A bad option prints its message and the usage on stderr only.
+  r = run({model, "--json-stream", "-n", "abc"});
+  if (r.exit_code != 1 || !r.out.empty())
+    fail("expected nothing on stdout and exit 1, got exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+}
+
+// --seed changes the random choices of the map_qx shrink, so the search
+// takes a different path (other solver call counts) to the same MUSes; the
+// same seed, or none, repeats a run exactly.
+static void check_seed(const string &model) {
+  // The MUSes found, in order, and the solver call counts (not the time).
+  auto stats = [](const Run &r) {
+    string key;
+    for (const string &l : lines(r.out))
+      if (l.compare(0, 4, "MUS:") == 0)
+        key += l + "\n";
+    size_t at = r.out.find("map:");
+    return at == string::npos ? key : key + r.out.substr(at);
+  };
+  const vector<string> common = {model, "-a", "--output-brief", "--no-progress",
+                                 "--paramset", "fzn"};
+  Run plain = run(common), again = run(common);
+  if (stats(plain) != stats(again))
+    fail("two runs without --seed differ: " + plain.command,
+         plain.out + "\n---\n" + again.out);
+  bool changed = false;
+  for (const char *seed : {"1", "2", "3"}) {
+    vector<string> args = common;
+    args.insert(args.end(), {"--seed", seed});
+    Run r = run(args), r2 = run(args);
+    if (r.exit_code != 0 || count_prefix(r.out, "MUS:") != 12)
+      fail("expected 12 MUSes and exit 0: " + r.command, r.out);
+    if (stats(r) != stats(r2))
+      fail("the same seed gave different searches: " + r.command,
+           r.out + "\n---\n" + r2.out);
+    changed = changed || stats(r) != stats(plain);
+  }
+  if (!changed)
+    fail("--seed made no difference to the search: " + plain.command,
+         plain.out);
+}
+
 int main(int argc, char **argv) {
   if (argc != 4) {
     std::cerr << "usage: e2e_tests <findMUS> <findmus.msc> <source dir>\n";
@@ -463,6 +562,7 @@ int main(int argc, char **argv) {
 
   check_output_json(quoted);
   check_enumerators(latin);
+  check_seed(latin);
   check_msc_flags(msc, latin);
   check_bad_options(latin);
   check_solver_listing();
@@ -471,6 +571,8 @@ int main(int argc, char **argv) {
   check_model_errors(src + "/tests/models/missing_data.mzn");
   check_output_html(quoted);
   check_solver_errors(latin);
+  check_early_exits(src + "/tests/models/satisfiable.mzn",
+                    src + "/tests/models/bad_background.mzn", latin);
   const string pigeons = src + "/tests/models/pigeonhole.mzn";
   check_adapt_timelimit(pigeons, src + "/tests/models/pigeonhole_6.dzn");
   check_timeouts(pigeons, src + "/tests/models/pigeonhole_9.dzn");

@@ -53,6 +53,11 @@ public:
   virtual Selection getLeavesSelector() = 0;
   virtual void blockSupersets(const Selection &selection) = 0;
   virtual void blockSubsets(const Selection &selection) = 0;
+  // Blocks the subsets of `selection` that leave out at least one of its
+  // selected nodes entirely. For an unsatisfiable set that is minimal in
+  // terms of its selected nodes, all of those are satisfiable, while subsets
+  // that keep part of every selected node may still hold finer MUSes.
+  virtual void blockSubsetsMissingANode(const Selection &selection) = 0;
 
   virtual Selection convertConIds(std::set<string> &con_ids) = 0;
 
