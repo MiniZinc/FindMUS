@@ -58,15 +58,11 @@ string ConstraintSet::getShortSummary(const string &sep) {
       std::stringstream ss;
       ss << n.name;
       if (!n.constraint_name.empty() || !n.expression_name.empty()) {
-        ss << "@{";
-        if (!n.constraint_name.empty()) {
-          ss << n.constraint_name;
-          if (!n.expression_name.empty()) {
-            ss << "@" << n.expression_name << "}";
-          }
-        } else if (!n.expression_name.empty()) {
-          ss << n.expression_name << "}";
-        }
+        // @{constraint@expression}, @{constraint} or @{expression}
+        ss << "@{" << n.constraint_name;
+        if (!n.constraint_name.empty() && !n.expression_name.empty())
+          ss << "@";
+        ss << n.expression_name << "}";
       }
       ss << ":(" << n.assigns << ")";
 
