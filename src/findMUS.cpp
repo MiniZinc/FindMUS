@@ -308,7 +308,8 @@ int main(int argc, const char **argv) {
   if (problem->check(
           me->getRootSelector())) { // If unsat isn't proven, check returns SAT
     if (problem->provedSAT()) {
-      std::cerr << "Error: Model is Satisfiable" << std::endl;
+      // Not a failure: there is simply nothing to explain.
+      dro.print("The model is satisfiable, so it has no MUS to find.");
       return EXIT_SUCCESS;
     } else {
       std::cerr << "Error: Cannot prove UNSAT within solver timelimit. "

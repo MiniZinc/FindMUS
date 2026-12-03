@@ -81,6 +81,20 @@ static vector<string> lines(const string &text) {
   return result;
 }
 
+// Every line is a JSON object, and one contains all of `needles`.
+static bool json_stream_has(const Run &r, const vector<string> &needles) {
+  bool found = false;
+  for (const string &l : lines(r.out)) {
+    if (!json_check::is_valid(l) || l[0] != '{')
+      return false;
+    bool all = true;
+    for (const string &n : needles)
+      all = all && l.find(n) != string::npos;
+    found = found || all;
+  }
+  return found;
+}
+
 static size_t count_prefix(const string &text, const string &prefix) {
   size_t n = 0;
   for (const string &l : lines(text))
@@ -436,6 +450,23 @@ static void check_timeouts(const string &model, const string &data) {
          r.out);
 }
 
+// A satisfiable model is a message, not an error: exit 0, and a JSON
+// comment with --json-stream.
+static void check_satisfiable(const string &satisfiable) {
+  Run r = run({satisfiable, "--no-progress"}, true);
+  if (r.exit_code != 0 || r.out.find("satisfiable") == string::npos ||
+      r.out.find("Error") != string::npos)
+    fail("expected a message that the model is satisfiable and exit 0, got "
+         "exit " + std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+  r = run({satisfiable, "--json-stream"});
+  if (r.exit_code != 0 ||
+      !json_stream_has(r, {"\"type\": \"comment\"", "satisfiable"}))
+    fail("expected a JSON comment that the model is satisfiable, got exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+}
+
 int main(int argc, char **argv) {
   if (argc != 4) {
     std::cerr << "usage: e2e_tests <findMUS> <findmus.msc> <source dir>\n";
@@ -471,6 +502,7 @@ int main(int argc, char **argv) {
   check_model_errors(src + "/tests/models/missing_data.mzn");
   check_output_html(quoted);
   check_solver_errors(latin);
+  check_satisfiable(src + "/tests/models/satisfiable.mzn");
   const string pigeons = src + "/tests/models/pigeonhole.mzn";
   check_adapt_timelimit(pigeons, src + "/tests/models/pigeonhole_6.dzn");
   check_timeouts(pigeons, src + "/tests/models/pigeonhole_9.dzn");
