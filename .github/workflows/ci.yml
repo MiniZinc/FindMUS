@@ -221,7 +221,7 @@ jobs:
             -e CMAKE_GENERATOR="Unix Makefiles" \
             -e CMAKEDIR="lib64/cmake" \
             "quay.io/pypa/manylinux_2_28_x86_64" \
-            bash scripts/ci_test.sh
+            sh -c "dnf install -y -q valgrind && bash scripts/ci_test.sh"
 
   publish:
     name: publish release

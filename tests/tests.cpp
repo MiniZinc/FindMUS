@@ -76,10 +76,10 @@ bool run_tests(vector<size_t> ids) {
     {"-t", "1000", "--paramset", "fzn", "--no-binarize", "--structure", "flat", "--remus", "--shrink-alg", "map_lin"},
     {"-t", "1000", "--paramset", "fzn", "--no-binarize", "--structure", "flat", "--remus"},
   };
+  const string specs = string(FINDMUS_SOURCE_DIR) + "/examples/specs/";
   vector<string> spec_files = {
-      "../examples/specs/dep.mus", "../examples/specs/indep.mus",
-      "../examples/specs/hm5.mus", "../examples/specs/latin.mus",
-      "../examples/specs/p1f.mus"};
+      specs + "dep.mus", specs + "indep.mus", specs + "hm5.mus",
+      specs + "latin.mus", specs + "p1f.mus"};
 
   struct tpair {
     int args;

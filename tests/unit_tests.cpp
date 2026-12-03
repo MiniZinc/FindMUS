@@ -1,0 +1,120 @@
+// Unit tests for small pieces of the library that do not need a solver.
+#include <cstdlib>
+#include <iostream>
+#include <string>
+#include <vector>
+
+#include "Node.h"
+#include "Selection.h"
+#include "json_check.h"
+#include "string_utils.h"
+
+using namespace HierMUS;
+
+static int failures = 0;
+
+#define CHECK(cond)                                                            \
+  do {                                                                         \
+    if (!(cond)) {                                                             \
+      std::cerr << __FILE__ << ":" << __LINE__ << ": CHECK failed: " #cond     \
+                << std::endl;                                                  \
+      failures++;                                                              \
+    }                                                                          \
+  } while (0)
+
+static size_t count_iterations(const ExpandedNodeSet &s) {
+  size_t n = 0;
+  // Bounded, so a broken iterator fails the test instead of running off.
+  for (auto it = s.begin(); it != s.end() && n <= s.size() + 1; ++it)
+    n++;
+  return n;
+}
+
+// Inserting a node that is already present must not add a second parent.
+static void test_expanded_node_set_duplicate_insert() {
+  MapNode a("a"), b("b"), p("p");
+  ExpandedNodeSet s;
+  s.insert(&a);
+  s.insert(&b, &p);
+  s.insert(&a);
+  s.insert(&b, &b);
+
+  CHECK(s.size() == 2);
+  CHECK(s.get_roots().size() == 2);
+  CHECK(count_iterations(s) == 2);
+
+  // The first parent is kept.
+  for (const ExpandedNode en : s) {
+    if (en.child == &b)
+      CHECK(en.parent == &p);
+    if (en.child == &a)
+      CHECK(en.parent == &a);
+  }
+
+  s.erase(&a);
+  CHECK(s.size() == 1);
+  CHECK(s.get_roots().size() == 1);
+  CHECK(count_iterations(s) == 1);
+}
+
+// The union of overlapping selections selects each shared node once.
+static void test_selection_union_overlap() {
+  MapNode a("a"), b("b"), c("c");
+  Selection s1, s2;
+  s1.select(&a);
+  s1.select(&b);
+  s2.select(&b);
+  s2.select(&c);
+
+  Selection u = sel_union(s1, s2);
+  CHECK(u.size() == 3);
+  CHECK(u.const_included().size() == 3);
+  CHECK(u.const_included().get_roots().size() == 3);
+  CHECK(count_iterations(u.const_included()) == 3);
+}
+
+static void test_escape_json() {
+  CHECK(utils::escape_json("plain") == "plain");
+  CHECK(utils::escape_json("a\"b") == "a\\\"b");
+  CHECK(utils::escape_json("a\\b") == "a\\\\b");
+  CHECK(utils::escape_json("a\nb\rc\td") == "a\\nb\\rc\\td");
+  CHECK(utils::escape_json(std::string("\x01", 1)) == "\\u0001");
+  CHECK(utils::escape_json("x<y & 'z'") == "x<y & 'z'");
+
+  const std::vector<std::string> tricky = {
+      "",
+      "quote \" backslash \\ slash /",
+      "newline\ncarriage\rtab\tbell\a",
+      std::string("nul\0inside", 10),
+      "path|1|2;other|3|4",
+      "unicode \xc3\xa9",
+  };
+  for (const std::string &t : tricky) {
+    std::string doc = "{\"s\": \"" + utils::escape_json(t) + "\"}";
+    CHECK(json_check::is_valid(doc));
+  }
+}
+
+static void test_json_check() {
+  CHECK(json_check::is_valid("{\"a\": [1, -2.5e3, true, false, null, \"x\"]}"));
+  CHECK(json_check::is_valid("  {}  "));
+  CHECK(!json_check::is_valid("{\"a\": \"line\nbreak\"}"));
+  CHECK(!json_check::is_valid("{\"a\": \"un\"escaped\"}"));
+  CHECK(!json_check::is_valid("{\"a\": 1,}"));
+  CHECK(!json_check::is_valid("{\"a\": 1} trailing"));
+  CHECK(!json_check::is_valid("\\n\"}"));
+}
+
+int main() {
+  test_expanded_node_set_duplicate_insert();
+  test_selection_union_overlap();
+  test_escape_json();
+  test_json_check();
+
+  if (failures) {
+    std::cerr << failures << " check(s) failed" << std::endl;
+    return EXIT_FAILURE;
+  }
+  std::cout << "All unit tests passed" << std::endl;
+  return EXIT_SUCCESS;
+}

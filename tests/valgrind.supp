@@ -1,0 +1,27 @@
+# Valgrind suppressions for running the FindMUS tests under memcheck.
+#
+# libminizinc is built with mimalloc, which replaces malloc/new inside the
+# executable. Valgrind intercepts most allocations, but some memory is still
+# allocated by mimalloc directly and later freed through the intercepted
+# free(). Valgrind reports those frees as invalid even though they are not.
+# The entries below cover the places this happens outside FindMUS's own code.
+#
+# Run with: valgrind --show-mismatched-frees=no --suppressions=tests/valgrind.supp
+# (mimalloc's operator delete calls free(), so every delete would otherwise be
+# reported as a mismatched free.)
+
+{
+   minizinc-parser-mimalloc-free
+   Memcheck:Free
+   fun:free
+   ...
+   fun:_Z11mzn_yyparsePv
+}
+
+{
+   libgfortran-mimalloc-free
+   Memcheck:Free
+   fun:free
+   ...
+   obj:*libgfortran.so*
+}
