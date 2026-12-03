@@ -144,6 +144,8 @@ static void check_enumerators(const string &model) {
       {"--use-old-enumer"},
       {"--paramset", "fzn", "--use-old-enumer"},
       {"--no-binarize", "--structure", "flat", "--remus"},
+      {"--restarts"},
+      {"--paramset", "fzn", "--restarts"},
   };
   for (const vector<string> &extra : configs) {
     vector<string> args = {model, "-a", "--output-brief", "--no-progress"};
