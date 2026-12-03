@@ -85,6 +85,19 @@ class NodeSet;
 std::ostream &operator<<(std::ostream &os, MapNode const &mn);
 std::ostream &operator<<(std::ostream &os, NodeSet const &mns);
 
+// The order NodeSet keeps nodes in. Map nodes are ordered by their map-solver
+// variable, which is assigned in a fixed order when the map is built, so the
+// search does not depend on where nodes happen to be allocated. Copies of one
+// node share a variable; only those ties fall back to the address. Nodes that
+// are not in the map (all variables 0) are ordered by address.
+inline bool node_less(const MapNode *a, const MapNode *b) {
+  SolverVar ka = a->var.isLeaf ? a->var.leaf : a->var.conj;
+  SolverVar kb = b->var.isLeaf ? b->var.leaf : b->var.conj;
+  if (ka != kb)
+    return ka < kb;
+  return std::less<const MapNode *>()(a, b);
+}
+
 class NodeSet {
   protected:
     std::vector<const MapNode *> nodes;
@@ -96,14 +109,17 @@ class NodeSet {
     using const_reverse_iterator = typename std::vector<const MapNode *>::const_reverse_iterator;
 
     NodeSet() {};
-    NodeSet(std::initializer_list<const MapNode *> other) : nodes{other} {}
+    NodeSet(std::initializer_list<const MapNode *> other) {
+      for (const MapNode *node : other)
+        insert(node);
+    }
 
     size_t insert(const MapNode *node) {
       size_t idx = nodes.end() - nodes.begin();
-      if(nodes.empty() || nodes.back() < node) {
+      if(nodes.empty() || node_less(nodes.back(), node)) {
         nodes.push_back(node);
       } else {
-        iterator it = std::lower_bound(nodes.begin(), nodes.end(), node);
+        iterator it = std::lower_bound(nodes.begin(), nodes.end(), node, node_less);
         if(it == nodes.end()) {
           nodes.push_back(node);
         } else if(*it != node) {
@@ -116,7 +132,7 @@ class NodeSet {
 
     size_t erase(const MapNode *node) {
       size_t idx = nodes.end() - nodes.begin();
-      iterator it = std::lower_bound(nodes.begin(), nodes.end(), node);
+      iterator it = std::lower_bound(nodes.begin(), nodes.end(), node, node_less);
       if(it != nodes.end() && *it == node) {
         idx = erase(it);
       }
@@ -142,14 +158,14 @@ class NodeSet {
     const_reverse_iterator rend() const { return nodes.rend(); }
 
     iterator find(const MapNode *node) {
-      iterator it = std::lower_bound(nodes.begin(), nodes.end(), node);
+      iterator it = std::lower_bound(nodes.begin(), nodes.end(), node, node_less);
       if(it != nodes.end() && *it == node)
         return it;
       return nodes.end();
     }
 
     const_iterator find(const MapNode *node) const {
-      const_iterator it = std::lower_bound(nodes.cbegin(), nodes.cend(), node);
+      const_iterator it = std::lower_bound(nodes.cbegin(), nodes.cend(), node, node_less);
       if(it != nodes.end() && *it == node)
         return it;
       return nodes.end();
