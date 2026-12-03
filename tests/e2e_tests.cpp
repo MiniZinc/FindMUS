@@ -553,12 +553,46 @@ static void check_seed(const string &model) {
          plain.out);
 }
 
-// A second Ctrl-C ends the run at once with exit 130, even during a check
-// that does not stop.
+// With 10 pigeons a solver check runs for many seconds past its own limit
+// (Gecode does not stop), which used to hold a run with -t 300 for over 20 s.
+// The watchdog ends it about a second after the limit, with a warning, and
+// removes the compiled model.
+static void check_watchdog(const string &model, const string &data) {
+  const vector<string> common = {model, data, "-a", "-t", "300",
+                                 "--solver-timelimit", "100", "--no-progress"};
+  auto start = std::chrono::steady_clock::now();
+  Run r = run(common, true);
+  double took = since(start);
+  if (r.exit_code != 0 || took > 6)
+    fail("expected exit 0 within 6 s, got exit " +
+             std::to_string(r.exit_code) + " after " + std::to_string(took) +
+             " s: " + r.command,
+         r.out);
+  if (r.out.find("Warning: The time limit (-t) passed while a solver check "
+                 "was still running") == string::npos)
+    fail("no warning that the watchdog stopped the run: " + r.command, r.out);
+
+  vector<string> args = common;
+  args.push_back("--json-stream");
+  r = run(args);
+  bool warned = false;
+  for (const string &l : lines(r.out)) {
+    if (!json_check::is_valid(l))
+      fail("invalid JSON line from: " + r.command, l);
+    warned = warned || (l.find("\"type\": \"warning\"") != string::npos &&
+                        l.find("time limit (-t)") != string::npos);
+  }
+  if (!warned)
+    fail("no JSON warning that the watchdog stopped the run: " + r.command,
+         r.out);
+}
+
+// Ctrl-C during a check that does not stop ends the run a second later with
+// a warning and exit 130; a second Ctrl-C ends it at once.
 static void check_interrupt(const string &model, const string &data) {
   const string command = command_line({model, data, "-a", "--solver-timelimit",
                                        "100", "--no-progress"});
-  for (int presses : {2}) {
+  for (int presses : {1, 2}) {
     string script = command + " & p=$!; sleep 1; kill -INT $p; ";
     if (presses == 2)
       script += "sleep 0.1; kill -INT $p; ";
@@ -624,6 +658,7 @@ int main(int argc, char **argv) {
   const string pigeons = src + "/tests/models/pigeonhole.mzn";
   check_adapt_timelimit(pigeons, src + "/tests/models/pigeonhole_6.dzn");
   check_timeouts(pigeons, src + "/tests/models/pigeonhole_9.dzn");
+  check_watchdog(pigeons, src + "/tests/models/pigeonhole_10.dzn");
   check_interrupt(pigeons, src + "/tests/models/pigeonhole_10.dzn");
 
   if (failures) {
