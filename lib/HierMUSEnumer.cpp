@@ -13,11 +13,6 @@ HierMUSEnumer::HierMUSEnumer(SubProblem &prob, MUSEnumOptions &mo)
     : MusEnumerator(prob, mo), frontier_idx{0},
       track_muses{mo.restarts_enabled} {
   if (mo.map_enumeration_alg == ALG_REMUS) {
-    if (mo.subproblem_structure != STR_FLAT ||
-        mo.subproblem_binarize != BIN_NONE) {
-      error("Warning: Hierarchical ReMUS has not been implemented. "
-            "Results will be incorrect!");
-    }
     inner_enum = new ReMUS(prob, mo, subsetMap);
   } else {
     inner_enum = new Marco(prob, mo, subsetMap);

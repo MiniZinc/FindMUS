@@ -166,6 +166,8 @@ static void check_enumerators(const string &model) {
       {"--use-old-enumer"},
       {"--paramset", "fzn", "--use-old-enumer"},
       {"--no-binarize", "--structure", "flat", "--remus"},
+      {"--remus"},
+      {"--remus", "--paramset", "fzn", "--shrink-alg", "lin"},
       {"--restarts"},
       {"--paramset", "fzn", "--restarts"},
   };

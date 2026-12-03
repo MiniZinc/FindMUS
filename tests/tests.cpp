@@ -113,6 +113,15 @@ static vector<TestCase> test_table() {
     {"-t", "1000", "--paramset", "fzn", "--shrink-alg", "map_lin"},
     {"-t", "1000", "--paramset", "fzn", "--no-binarize", "--structure", "flat", "--remus", "--shrink-alg", "map_lin"},
     {"-t", "1000", "--paramset", "fzn", "--no-binarize", "--structure", "flat", "--remus"},
+    // ReMUS on the hierarchy (it used to block the finer MUSes inside the
+    // coarse sets it found).
+    {"-t", "1000", "--paramset", "fzn", "--remus"},
+    {"-t", "1000", "--paramset", "fzn", "--remus", "--no-binarize"},
+    {"-t", "1000", "--paramset", "fzn", "--remus", "--shrink-alg", "map_lin"},
+    {"-t", "1000", "--paramset", "fzn", "--remus", "--shrink-alg", "lin"},
+    {"-t", "1000", "--paramset", "fzn", "--remus", "--shrink-alg", "qx"},
+    {"-t", "1000", "--paramset", "fzn", "--remus", "-a"},
+    {"-t", "1000", "--paramset", "fzn", "--remus", "--restarts"},
     {"-t", "1000", "--paramset", "fzn", "--restarts"},
     {"-t", "1000", "--paramset", "fzn", "--restarts", "--shrink-alg", "lin"},
     {"-t", "1000", "--paramset", "fzn", "--restarts", "--shrink-alg", "map_lin"},

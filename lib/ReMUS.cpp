@@ -60,7 +60,14 @@ bool ReMUS::search() {
       if (!shrink(s_mus, state.criticals))
         return false;
       subsetMap->blockSupersets(s_mus);
-      subsetMap->blockSubsets(s_mus);
+      // A MUS of leaves: its proper subsets are all satisfiable. A set of
+      // coarser nodes is only minimal in terms of those nodes; the MUSes the
+      // hierarchy is looking for lie inside them, so block only the subsets
+      // that drop a whole node.
+      if (s_mus.isLeaves())
+        subsetMap->blockSubsets(s_mus);
+      else
+        subsetMap->blockSubsetsMissingANode(s_mus);
       // if s_mus is 10% smaller than s_max
       if (s_mus.size() < floor(0.9 * s_max.size())) {
         // copy s_mus into p (it is smaller and should be consistent)
