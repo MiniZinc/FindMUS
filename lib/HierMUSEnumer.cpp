@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <iostream>
 #include <vector>
 
@@ -9,7 +10,8 @@ namespace HierMUS {
 using std::vector;
 
 HierMUSEnumer::HierMUSEnumer(SubProblem &prob, MUSEnumOptions &mo)
-    : MusEnumerator(prob, mo), frontier_idx{0} {
+    : MusEnumerator(prob, mo), frontier_idx{0},
+      track_muses{mo.restarts_enabled} {
   if (mo.map_enumeration_alg == ALG_REMUS) {
     if (mo.subproblem_structure != STR_FLAT ||
         mo.subproblem_binarize != BIN_NONE) {
@@ -43,7 +45,7 @@ HierMUSEnumer::HierMUSEnumer(SubProblem &prob, MUSEnumOptions &mo)
 
   Statistics &stats = inner_enum->getStatistics();
   stats.restarts_enabled = mo.restarts_enabled;
-  stats.treecounts = subProblem.getTree().getCounts();
+  stats.addCounts(subProblem.getTree().getCounts());
 
   Selection root = subsetMap->getRootSelector();
   root.setMinimal(true);
@@ -58,11 +60,22 @@ void HierMUSEnumer::loadNextCandidate() {
   Statistics &stats = inner_enum->getStatistics();
   if (stats.shouldRestart()) {
     log("Restarting in flat mode");
+    // Keep every set the hierarchical search had not finished with; see
+    // searchDeferred().
+    for (const Selection &c : candidates)
+      defer(c);
+    defer(current_frontier);
     candidates.clear();
+    // The frontier and the sets found below it belonged to the list just
+    // cleared, so there is nothing left to expand.
+    frontier_idx = -1;
+    unsatUnion = {};
     Selection leaves = subsetMap->getLeavesSelector();
     leaves.setMinimal(false);
     candidates.push_back(leaves);
     stats.restarts_enabled = false;
+    stats.should_restart = false;
+    stats.restarts++;
   }
 
   // Expand frontier
@@ -85,7 +98,63 @@ void HierMUSEnumer::loadNextCandidate() {
   } else {
     frontier_idx = -1;
   }
+  current_frontier = top;
   inner_enum->setFrontier(top);
+}
+
+// The leaves (constraint ids) of the nodes a selection includes. A partly
+// expanded selection can still select a parent whose child was excluded, so
+// the included nodes, not the selected ones, define the set.
+static std::set<std::string> includedLeaves(const Selection &s) {
+  std::set<std::string> leaves;
+  for (const MapNode *node : s.const_included().get_nodes()) {
+    std::set<std::string> node_leaves = node->getLeaves();
+    leaves.insert(node_leaves.begin(), node_leaves.end());
+  }
+  return leaves;
+}
+
+void HierMUSEnumer::recordMUS(const Selection &mus) {
+  if (track_muses)
+    found_muses.push_back(includedLeaves(mus));
+}
+
+void HierMUSEnumer::defer(const Selection &candidate) {
+  if (candidate.const_included().empty())
+    return;
+  Selection flat; // selects the included nodes directly, for reporting
+  for (const MapNode *node : candidate.const_included().get_nodes())
+    flat.select(node);
+  deferred.push_back({includedLeaves(candidate), flat});
+}
+
+// Called once the search on the leaves is exhausted. Every deferred set is
+// unsatisfiable, and every MUS the leaves search could not reach equals one
+// of them, so taking them smallest first, a set is a MUS exactly when no MUS
+// already reported is a subset of it.
+bool HierMUSEnumer::searchDeferred() {
+  if (deferred_next == 0)
+    std::stable_sort(deferred.begin(), deferred.end(),
+                     [](const Deferred &a, const Deferred &b) {
+                       return a.leaves.size() < b.leaves.size();
+                     });
+  while (deferred_next < deferred.size()) {
+    const Deferred &d = deferred[deferred_next++];
+    bool contains_mus = std::any_of(
+        found_muses.begin(), found_muses.end(),
+        [&](const std::set<std::string> &mus) {
+          return std::includes(d.leaves.begin(), d.leaves.end(), mus.begin(),
+                               mus.end());
+        });
+    if (contains_mus)
+      continue;
+    log("Reporting a set dropped by the restart");
+    current_mus = d.selection;
+    current_mus.setMinimal(true);
+    recordMUS(current_mus);
+    return true;
+  }
+  return false;
 }
 
 bool HierMUSEnumer::search() {
@@ -101,10 +170,13 @@ bool HierMUSEnumer::search() {
         candidates[frontier_idx].setMinimal(false);
       }
       current_mus = inner_enum->getCurrentMUS();
+      recordMUS(current_mus);
       return true;
     }
-    if (candidates.empty())
-      return false;
+    // A pending restart must still happen when no candidates are left, or the
+    // frontier it interrupted is abandoned.
+    if (candidates.empty() && !inner_enum->getStatistics().shouldRestart())
+      return searchDeferred();
     loadNextCandidate();
   }
   return false;

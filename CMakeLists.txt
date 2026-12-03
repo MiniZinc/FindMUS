@@ -7,6 +7,7 @@ endif(POLICY CMP0074)
 
 option(BUILD_FINDMUS_EXAMPLES "Build set of cpp example SubProblems" OFF)
 option(BUILD_FINDMUS_TESTS "Build the MUS enumeration tests" OFF)
+option(FINDMUS_VALGRIND_TESTS "Also run a few quick tests under Valgrind (needs BUILD_FINDMUS_TESTS)" OFF)
 option(MZN_SUPPORTS_SHRINK "Indicate that minizinc supports native shrink" OFF)
 
 message("-- Configuring: C++ options")
@@ -89,9 +90,59 @@ if(libminizinc_FOUND)
     endif()
 
     if(BUILD_FINDMUS_TESTS)
+      enable_testing()
+
+      # Enumeration algorithms against the oracle specs in examples/specs.
       add_executable(tests tests/tests.cpp examples/cpp/FileSP.cpp)
       target_include_directories(tests PRIVATE examples/cpp)
+      target_compile_definitions(tests PRIVATE FINDMUS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
       target_link_libraries(tests hiermus mzn ${CMAKE_THREAD_LIBS_INIT})
+      add_test(NAME oracle COMMAND tests)
+
+      # Library pieces that need no solver.
+      add_executable(unit_tests tests/unit_tests.cpp)
+      target_link_libraries(unit_tests hiermus mzn ${CMAKE_THREAD_LIBS_INIT})
+      add_test(NAME unit COMMAND unit_tests)
+
+      # The findMUS binary on real models. Uses POSIX popen, so not on Windows.
+      if(NOT WIN32)
+        add_executable(e2e_tests tests/e2e_tests.cpp)
+        add_dependencies(e2e_tests findMUS)
+        add_test(NAME e2e
+                 COMMAND e2e_tests $<TARGET_FILE:findMUS>
+                         ${CMAKE_BINARY_DIR}/findmus.msc ${CMAKE_SOURCE_DIR})
+      endif()
+
+      # A few quick cases under Valgrind memcheck. Each findMUS run takes about
+      # 15 seconds under Valgrind instead of 0.3, so only a handful are run.
+      # Select them with `ctest -L valgrind`, or skip them with `-LE valgrind`.
+      if(FINDMUS_VALGRIND_TESTS)
+        find_program(VALGRIND_EXECUTABLE valgrind)
+        if(NOT VALGRIND_EXECUTABLE)
+          message(FATAL_ERROR "FINDMUS_VALGRIND_TESTS is ON but valgrind was not found")
+        endif()
+        # mimalloc (inside libminizinc) makes operator delete call free(), so
+        # mismatched-free reports are noise; see tests/valgrind.supp.
+        set(VALGRIND_CMD ${VALGRIND_EXECUTABLE} -q --error-exitcode=99
+            --leak-check=no --show-mismatched-frees=no
+            --suppressions=${CMAKE_SOURCE_DIR}/tests/valgrind.supp)
+        set(LATIN ${CMAKE_SOURCE_DIR}/examples/minizinc/latin_squares/latin_squares.mzn)
+
+        add_test(NAME valgrind-unit COMMAND ${VALGRIND_CMD} $<TARGET_FILE:unit_tests>)
+        add_test(NAME valgrind-oracle COMMAND ${VALGRIND_CMD} $<TARGET_FILE:tests>)
+        add_test(NAME valgrind-enumerate
+                 COMMAND ${VALGRIND_CMD} $<TARGET_FILE:findMUS> ${LATIN}
+                         -a --output-brief --no-progress)
+        add_test(NAME valgrind-old-enumer
+                 COMMAND ${VALGRIND_CMD} $<TARGET_FILE:findMUS> ${LATIN}
+                         -a --output-brief --no-progress --use-old-enumer)
+        add_test(NAME valgrind-json-stream
+                 COMMAND ${VALGRIND_CMD} $<TARGET_FILE:findMUS>
+                         ${CMAKE_SOURCE_DIR}/tests/models/quoted_names.mzn --json-stream)
+        set_tests_properties(valgrind-unit valgrind-oracle valgrind-enumerate
+                             valgrind-old-enumer valgrind-json-stream
+                             PROPERTIES LABELS valgrind)
+      endif()
     endif()
 
     include(GNUInstallDirs)

@@ -22,7 +22,7 @@
     ["--no-binarize", "Disable binarization", "bool", "true"],
     ["--shrink-alg", "MUS shrink algorithm", "opt:lin:map_lin:qx:qx2:map_qx", "map_qx"],
     ["--depth", "Abstraction level of MUSes", "opt:mzn:fzn:1:5:25:100", "mzn"],
-    ["--restart", "Restart to leaves behaviour", "bool", "true"],
+    ["--restarts", "Restart to leaves behaviour", "bool", "true"],
     ["--output-brief", "Do not output traces.", "bool", "true"],
     ["--output-json", "Print MUSes in JSON format", "bool", "true"],
     ["--output-human", "Print MUSes in a more human readable format", "bool", "true"],

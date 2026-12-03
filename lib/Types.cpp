@@ -95,18 +95,18 @@ std::string ConstraintSet::getJSONSummary(void) {
     for (const ConstraintInfo &ci : pcs.second) {
       json << "{" << std::endl;
       json << "\t\"leaf_name\": "
-           << "\"" << ci.leaf_name << "\"," << std::endl;
+           << "\"" << utils::escape_json(ci.leaf_name) << "\"," << std::endl;
       json << "\t\"name\": "
-           << "\"" << utils::escape_text(ci.name) << "\"," << std::endl;
+           << "\"" << utils::escape_json(ci.name) << "\"," << std::endl;
       json << "\t\"path\": "
-           << "\"" << utils::escape_text(ci.path) << "\"," << std::endl;
+           << "\"" << utils::escape_json(ci.path) << "\"," << std::endl;
       json << "\t\"assigns\": "
-           << "\"" << utils::escape_text(ci.assigns) << "\"," << std::endl;
+           << "\"" << utils::escape_json(ci.assigns) << "\"," << std::endl;
       json << "\t\"constraint_name\": "
-           << "\"" << utils::escape_text(ci.constraint_name) << "\","
+           << "\"" << utils::escape_json(ci.constraint_name) << "\","
            << std::endl;
       json << "\t\"expression_name\": "
-           << "\"" << utils::escape_text(ci.expression_name) << "\""
+           << "\"" << utils::escape_json(ci.expression_name) << "\""
            << std::endl;
       json << "}";
       if (--remain_inner)

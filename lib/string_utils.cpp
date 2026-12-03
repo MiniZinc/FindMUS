@@ -83,6 +83,33 @@ string escape_text(const string& orig) {
   return escape(orig, repchars, repstrs);
 }
 
+string escape_json(const string& orig) {
+  static const char hex[] = "0123456789abcdef";
+  string out;
+  out.reserve(orig.size());
+  for (char ch : orig) {
+    unsigned char c = static_cast<unsigned char>(ch);
+    switch (c) {
+    case '"': out += "\\\""; break;
+    case '\\': out += "\\\\"; break;
+    case '\b': out += "\\b"; break;
+    case '\f': out += "\\f"; break;
+    case '\n': out += "\\n"; break;
+    case '\r': out += "\\r"; break;
+    case '\t': out += "\\t"; break;
+    default:
+      if (c < 0x20) {
+        out += "\\u00";
+        out += hex[c >> 4];
+        out += hex[c & 0xf];
+      } else {
+        out += ch;
+      }
+    }
+  }
+  return out;
+}
+
 string escape_html(const string& orig) {
   string repchars = "\\&\"\'<>";
   vector<string> repstrs = {"\\", "&amp;", "&quot;", "&apos;", "&lt;", "&gt;"};

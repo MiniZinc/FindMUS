@@ -27,13 +27,16 @@ struct Statistics {
   int local_sat_chain = 0;
   bool should_restart = false;
   bool restarts_enabled = false;
+  int restarts = 0; // number of restarts to flat mode
 
   int nmuses = 0;
 
   Statistics()
       : start_time{std::chrono::system_clock::now()}, last_time{start_time} {}
 
-  inline void addCounts(counts &tc) {
+  // Restart once more than half the leaves' worth of satisfiable sets have
+  // been found in a row.
+  inline void addCounts(const counts &tc) {
     treecounts = tc;
     local_sat_chain_limit = treecounts.nleaves / 2;
   }
@@ -54,9 +57,7 @@ struct Statistics {
       return false;
     if (should_restart)
       return true;
-    if (local_sat_chain_limit == 0)
-      return local_sat_chain > local_sat_chain_limit;
-    return false;
+    return local_sat_chain > local_sat_chain_limit;
   }
 };
 

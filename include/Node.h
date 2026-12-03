@@ -2,6 +2,7 @@
 #define __HIERMUS_NODE_H_
 
 #include <algorithm>
+#include <cassert>
 #include <functional>
 #include <iostream>
 #include <set>
@@ -228,9 +229,15 @@ class ExpandedNodeSet {
       insert(en.child, en.parent);
     }
 
+    // Inserting a node that is already present keeps its existing parent.
+    // NodeSet::insert does not report a position for a node it already holds,
+    // so inserting a parent here would leave `roots` out of step with `nodes`.
     void insert(const MapNode *node, const MapNode *parent) {
+      if (nodes.find(node) != nodes.end())
+        return;
       size_t idx = nodes.insert(node);
       roots.insert(roots.begin() + idx, parent);
+      assert(nodes.size() == roots.size());
     }
 
     void insert(const MapNode *node) {
@@ -242,6 +249,7 @@ class ExpandedNodeSet {
       if (idx < roots.size()) {
         roots.erase(roots.begin() + idx);
       }
+      assert(nodes.size() == roots.size());
     }
 
     ExpandedNodeSetIterator begin() const {

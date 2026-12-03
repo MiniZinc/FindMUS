@@ -326,8 +326,7 @@ int main(int argc, const char **argv) {
     std::stringstream ss;
     ss << "%% Adapting solver time limit to: "
       << std::chrono::duration_cast<std::chrono::seconds>(
-          mo.subproblem_solver_time_limit).count()
-      << std::endl;
+          mo.subproblem_solver_time_limit).count();
     dro.print(ss.str());
   }
 

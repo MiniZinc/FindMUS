@@ -1,6 +1,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
+#include <set>
 #include <sstream>
 #include <string>
 
@@ -32,18 +33,24 @@ bool run_test(size_t id, const vector<string> &args, string path) {
 
   string result = "PASS";
 
+  // Every reported set must be a MUS, and none may be reported twice, so a
+  // matching count means exactly the expected MUSes were found.
+  std::set<std::set<string>> seen;
   while (!mo.timedOut() && me.search()) {
     const Selection &s = me.getCurrentMUS();
-    if (filesp.isMUS(s)) {
-      stats.nmuses++;
-    } else {
+    if (!filesp.isMUS(s)) {
       result = " BADMUS";
       break;
     }
+    if (!seen.insert(s.getLeaves()).second) {
+      result = " DUPMUS";
+      break;
+    }
+    stats.nmuses++;
   }
   if (mo.timedOut())
     result = "TIMEOUT";
-  if (result != " BADMUS" && stats.nmuses != filesp.muses.size())
+  if (result == "PASS" && stats.nmuses != filesp.muses.size())
     result = " MISSED";
 
   const Statistics &mstats = me.getStatistics();
@@ -56,6 +63,7 @@ bool run_test(size_t id, const vector<string> &args, string path) {
                        std::to_string(mstats.map_calls),
                        std::to_string(mstats.sat_calls),
                        std::to_string(stats.nmuses),
+                       "restarts=" + std::to_string(mstats.restarts),
                        utils::join(n_args, " "),
                    },
                    "\t")
@@ -75,11 +83,17 @@ bool run_tests(vector<size_t> ids) {
     {"-t", "1000", "--paramset", "fzn", "--shrink-alg", "map_lin"},
     {"-t", "1000", "--paramset", "fzn", "--no-binarize", "--structure", "flat", "--remus", "--shrink-alg", "map_lin"},
     {"-t", "1000", "--paramset", "fzn", "--no-binarize", "--structure", "flat", "--remus"},
+    {"-t", "1000", "--paramset", "fzn", "--restarts"},
+    {"-t", "1000", "--paramset", "fzn", "--restarts", "--shrink-alg", "lin"},
+    {"-t", "1000", "--paramset", "fzn", "--restarts", "--shrink-alg", "map_lin"},
+    {"-t", "1000", "--paramset", "fzn", "--restarts", "--no-binarize"},
+    {"-t", "1000", "--paramset", "fzn", "--restarts", "-a"},
+    {"-t", "1000", "--paramset", "fzn", "--restarts", "-a", "--shrink-alg", "map_lin"},
   };
+  const string specs = string(FINDMUS_SOURCE_DIR) + "/examples/specs/";
   vector<string> spec_files = {
-      "../examples/specs/dep.mus", "../examples/specs/indep.mus",
-      "../examples/specs/hm5.mus", "../examples/specs/latin.mus",
-      "../examples/specs/p1f.mus"};
+      specs + "dep.mus", specs + "indep.mus", specs + "hm5.mus",
+      specs + "latin.mus", specs + "p1f.mus"};
 
   struct tpair {
     int args;
