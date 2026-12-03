@@ -3,6 +3,7 @@
 
 #include "Types.h"
 
+#include <atomic>
 #include <chrono>
 #include <random>
 #include <string>
@@ -126,7 +127,15 @@ public:
   MUSEnumOptions(Statistics &s) : timelimit{-1}, stats(s) {}
   MUSEnumOptions &operator=(const MUSEnumOptions &mo) = delete;
 
+  // Set by the Ctrl-C handler. The search stops at its next check, as if
+  // the time limit had been reached.
+  inline static std::atomic<bool> interrupted{false};
+
+  // True once the overall time limit (-t) has passed or the run has been
+  // interrupted: the search loops stop at the next call.
   bool timedOut() {
+    if (interrupted)
+      return true;
     if (timelimit.count() < 0)
       return false;
     stats.last_time = std::chrono::system_clock::now();

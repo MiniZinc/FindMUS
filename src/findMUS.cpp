@@ -31,40 +31,39 @@ using namespace HierMUS;
 using std::string;
 
 namespace FindMUSState {
-static bool sigint = false;
-static void regHandler();
 
+// The exit status after Ctrl-C ends the run without finishing, as a shell
+// reports a process stopped by SIGINT.
+static constexpr int EXIT_INTERRUPTED = 130;
+
+// The first Ctrl-C asks the search to stop and print what it has; a second
+// one ends the process at once.
 #ifdef WIN32
 
-static BOOL handlesig(DWORD sig) {
+static BOOL WINAPI handlesig(DWORD sig) {
   if (sig != CTRL_C_EVENT)
     return false;
-  sigint = true;
-  regHandler();
+  if (MUSEnumOptions::interrupted.exchange(true))
+    std::_Exit(EXIT_INTERRUPTED);
   return true;
 }
 
+static void regHandler() { SetConsoleCtrlHandler(handlesig, true); }
+
 #else
 
-static void handlesig(int sig) {
-  sigint = true;
-  regHandler();
+static void handlesig(int) {
+  if (MUSEnumOptions::interrupted.exchange(true))
+    std::_Exit(EXIT_INTERRUPTED);
+  // Where signal() resets the handler after one signal, set it again.
+  std::signal(SIGINT, handlesig);
 }
 
-#endif
+static void regHandler() { std::signal(SIGINT, handlesig); }
 
-static void regHandler() {
-#ifdef WIN32
-  if (!sigint)
-    SetConsoleCtrlHandler((PHANDLER_ROUTINE)handlesig, true);
-#else
-  if (!sigint)
-    std::signal(SIGINT, handlesig);
 #endif
-}
 
 static void run(DriverOptions &dro, MUSEnumOptions &mo, MusEnumerator &me) {
-  regHandler();
   std::chrono::time_point<std::chrono::system_clock> start_time =
       std::chrono::system_clock::now();
   Statistics &stats = me.getStatistics();
@@ -72,7 +71,7 @@ static void run(DriverOptions &dro, MUSEnumOptions &mo, MusEnumerator &me) {
   dro.print_progress(0.0);
 
   int start_sat_calls = 0;
-  while (!sigint && !mo.timedOut() && me.search()) {
+  while (!mo.timedOut() && me.search()) {
     me.printMUS();
     std::cout << std::flush;
     stats.nmuses++;
@@ -92,7 +91,7 @@ static void run(DriverOptions &dro, MUSEnumOptions &mo, MusEnumerator &me) {
     start_sat_calls = stats.sat_calls;
   }
 
-  if (sigint || mo.timedOut()) {
+  if (mo.timedOut()) {
     me.printMUS();
   }
 
@@ -271,6 +270,8 @@ int main(int argc, const char **argv) {
     solver.run(args);
     exit(EXIT_SUCCESS);
   }
+
+  FindMUSState::regHandler();
 
   std::list<MiniZinc::FileUtils::TmpFile> temp_files;
   // Create SubProblem

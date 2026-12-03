@@ -4,6 +4,7 @@
 // Usage: e2e_tests <findMUS binary> <findmus.msc> <source dir>
 //
 // MZN_STDLIB_DIR must point at the MiniZinc standard library.
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -50,12 +51,11 @@ struct Run {
 
 static string findmus;
 
-// Runs findMUS and captures stdout, and also stderr when `with_stderr`.
-static Run run(const vector<string> &args, bool with_stderr = false) {
+// Runs a shell command and captures its stdout, and also stderr when
+// `with_stderr`.
+static Run run_shell(const string &command, bool with_stderr = false) {
   Run r;
-  r.command = quote(findmus);
-  for (const string &a : args)
-    r.command += " " + quote(a);
+  r.command = command;
   // Otherwise stderr is not part of what is checked; keep the log quiet.
   FILE *p =
       popen((r.command + (with_stderr ? " 2>&1" : " 2>/dev/null")).c_str(), "r");
@@ -70,6 +70,24 @@ static Run run(const vector<string> &args, bool with_stderr = false) {
   int status = pclose(p);
   r.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
   return r;
+}
+
+static string command_line(const vector<string> &args) {
+  string command = quote(findmus);
+  for (const string &a : args)
+    command += " " + quote(a);
+  return command;
+}
+
+// Runs findMUS and captures stdout, and also stderr when `with_stderr`.
+static Run run(const vector<string> &args, bool with_stderr = false) {
+  return run_shell(command_line(args), with_stderr);
+}
+
+// Seconds since `start`.
+static double since(std::chrono::steady_clock::time_point start) {
+  return std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+      .count();
 }
 
 static vector<string> lines(const string &text) {
@@ -535,6 +553,36 @@ static void check_seed(const string &model) {
          plain.out);
 }
 
+// A second Ctrl-C ends the run at once with exit 130, even during a check
+// that does not stop.
+static void check_interrupt(const string &model, const string &data) {
+  const string command = command_line({model, data, "-a", "--solver-timelimit",
+                                       "100", "--no-progress"});
+  for (int presses : {2}) {
+    string script = command + " & p=$!; sleep 1; kill -INT $p; ";
+    if (presses == 2)
+      script += "sleep 0.1; kill -INT $p; ";
+    script += "wait $p";
+    auto start = std::chrono::steady_clock::now();
+    Run r = run_shell("sh -c " + quote(script), true);
+    double took = since(start);
+    const double limit = presses == 1 ? 6 : 4;
+    if (r.exit_code != 130 || took > limit)
+      fail("Ctrl-C x" + std::to_string(presses) +
+               ": expected exit 130 within " + std::to_string(limit) +
+               " s, got exit " + std::to_string(r.exit_code) + " after " +
+               std::to_string(took) + " s: " + r.command,
+           r.out);
+    bool warned = r.out.find("Warning: Interrupted while a solver check was "
+                             "running") != string::npos;
+    if (warned != (presses == 1))
+      fail("Ctrl-C x" + std::to_string(presses) +
+               (presses == 1 ? ": no warning" : ": unexpected warning") +
+               " about the interrupted check: " + r.command,
+           r.out);
+  }
+}
+
 int main(int argc, char **argv) {
   if (argc != 4) {
     std::cerr << "usage: e2e_tests <findMUS> <findmus.msc> <source dir>\n";
@@ -576,6 +624,7 @@ int main(int argc, char **argv) {
   const string pigeons = src + "/tests/models/pigeonhole.mzn";
   check_adapt_timelimit(pigeons, src + "/tests/models/pigeonhole_6.dzn");
   check_timeouts(pigeons, src + "/tests/models/pigeonhole_9.dzn");
+  check_interrupt(pigeons, src + "/tests/models/pigeonhole_10.dzn");
 
   if (failures) {
     std::cerr << failures << " end-to-end check(s) failed" << std::endl;
