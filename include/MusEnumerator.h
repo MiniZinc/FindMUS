@@ -59,6 +59,12 @@ protected:
   void log(const std::string& msg, unsigned int level = 1) const;
   void error(const std::string& msg) const;
 
+  // Prints `mus` as a solution. It is marked as possibly not minimal when a
+  // check timed out since the previous MUS was printed, or when
+  // `may_not_be_minimal` is already known.
+  int unknown_at_last_mus = 0;
+  void reportMUS(const Selection &mus, bool may_not_be_minimal = false);
+
 public:
   MusEnumerator(SubProblem &p, MUSEnumOptions &mo, SubsetMap *m = NULL);
   virtual ~MusEnumerator();
@@ -69,6 +75,7 @@ public:
   virtual void printMUS();
   virtual Statistics &getStatistics();
   virtual const Selection &getCurrentMUS();
+  int unknownChecks() const { return subProblem.unknownChecks(); }
   Selection getRootSelector();
   Selection getLeavesSelector();
 

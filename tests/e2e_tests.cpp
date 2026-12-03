@@ -133,6 +133,10 @@ static void check_output_json(const string &model) {
     string doc = r.out.substr(body, stop - body);
     if (!json_check::is_valid(doc))
       fail("invalid JSON block from: " + r.command, doc);
+    // Nothing timed out, so nothing is marked.
+    if (doc.find("\"may_not_be_minimal\": false") == string::npos)
+      fail("JSON block without \"may_not_be_minimal\": false: " + r.command,
+           doc);
     found++;
   }
   if (found == 0)
@@ -379,8 +383,8 @@ static void check_solver_errors(const string &model) {
 
 // --adapt-timelimit leaves the checks at least 100 ms, so the slower checks
 // on the pigeonhole constraints do not time out and both MUSes are found.
-static void check_adapt_timelimit(const string &model) {
-  Run r = run({model, "-a", "--output-brief", "--no-progress",
+static void check_adapt_timelimit(const string &model, const string &data) {
+  Run r = run({model, data, "-a", "--output-brief", "--no-progress",
                "--adapt-timelimit"});
   size_t got = count_prefix(r.out, "MUS:");
   if (r.exit_code != 0 || got != 2)
@@ -389,6 +393,47 @@ static void check_adapt_timelimit(const string &model) {
          r.out);
   if (r.out.find("Adapting solver time limit to: 100 ms") == string::npos)
     fail("adapted limit not reported in ms: " + r.command, r.out);
+}
+
+// With 9 pigeons the pigeonhole checks take over a second, so with a 100 ms
+// limit they time out. Each MUS found after a timeout is marked as possibly
+// not minimal, and the run ends with a warning that MUSes may be missing.
+static void check_timeouts(const string &model, const string &data) {
+  const vector<string> common = {model, data, "-a", "--solver-timelimit",
+                                 "100"};
+  vector<string> args = common;
+  args.insert(args.end(), {"--output-brief", "--no-progress"});
+  Run r = run(args, true);
+  if (r.exit_code != 0 || count_prefix(r.out, "MUS:") == 0)
+    fail("expected a MUS and exit 0, got exit " +
+             std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
+  if (r.out.find("Note: this set may not be minimal") == string::npos)
+    fail("MUS found after a timeout not marked: " + r.command, r.out);
+  if (r.out.find("Warning: ") == string::npos ||
+      r.out.find("timed out") == string::npos)
+    fail("no warning about timed out checks: " + r.command, r.out);
+
+  args = common;
+  args.insert(args.end(), {"--json-stream", "--output-json"});
+  r = run(args);
+  bool warning = false, marked = false;
+  for (const string &l : lines(r.out)) {
+    if (!json_check::is_valid(l) || l[0] != '{') {
+      fail("invalid JSON line from: " + r.command, l);
+      return;
+    }
+    if (l.find("\"type\": \"warning\"") != string::npos)
+      warning = true;
+    if (l.find("\"type\": \"solution\"") != string::npos &&
+        l.find("\"may_not_be_minimal\": true") != string::npos)
+      marked = true;
+  }
+  if (r.exit_code != 0 || !warning || !marked)
+    fail("expected a JSON warning and a marked solution, got warning=" +
+             std::to_string(warning) + " marked=" + std::to_string(marked) +
+             " exit " + std::to_string(r.exit_code) + ": " + r.command,
+         r.out);
 }
 
 int main(int argc, char **argv) {
@@ -426,7 +471,9 @@ int main(int argc, char **argv) {
   check_model_errors(src + "/tests/models/missing_data.mzn");
   check_output_html(quoted);
   check_solver_errors(latin);
-  check_adapt_timelimit(src + "/tests/models/pigeonhole.mzn");
+  const string pigeons = src + "/tests/models/pigeonhole.mzn";
+  check_adapt_timelimit(pigeons, src + "/tests/models/pigeonhole_6.dzn");
+  check_timeouts(pigeons, src + "/tests/models/pigeonhole_9.dzn");
 
   if (failures) {
     std::cerr << failures << " end-to-end check(s) failed" << std::endl;

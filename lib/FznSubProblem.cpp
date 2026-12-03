@@ -517,6 +517,7 @@ bool FznSubProblem::check(const Selection &b) {
     exit(EXIT_FAILURE);
   } else {
     res = "?";
+    unknown_checks++;
     if (mopts.subproblem_dump_timeouts) {
       stringstream timeout_filename;
       timeout_filename << "FINDMUS_timeout_" << timeout_count++ << ".fzn";
@@ -594,6 +595,12 @@ void FznSubProblem::saveFzn(const Selection &b, const string &filename) {
 string FznSubProblem::getSolStr(const Selection &b) {
   ConstraintSet cs = getConstraintSet(b);
   return cs.getSummary(mopts.subproblem_output_format, mopts.map_depth);
+}
+
+string FznSubProblem::getMUSStr(const Selection &b, bool may_not_be_minimal) {
+  ConstraintSet cs = getConstraintSet(b);
+  return cs.getSummary(mopts.subproblem_output_format, mopts.map_depth,
+                       may_not_be_minimal);
 }
 
 void FznSubProblem::printSol(const Selection &b) {

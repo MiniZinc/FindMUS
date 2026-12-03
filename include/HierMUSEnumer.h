@@ -30,6 +30,7 @@ private:
   std::vector<std::set<std::string>> found_muses;
   std::vector<Deferred> deferred;
   size_t deferred_next = 0;
+  bool current_is_deferred = false;
   void recordMUS(const Selection &mus);
   void defer(const Selection &candidate);
   bool searchDeferred(void);

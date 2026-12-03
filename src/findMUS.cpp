@@ -96,6 +96,21 @@ static void run(DriverOptions &dro, MUSEnumOptions &mo, MusEnumerator &me) {
     me.printMUS();
   }
 
+  if (me.unknownChecks() > 0) {
+    std::stringstream ss;
+    ss << me.unknownChecks()
+       << " solver check(s) timed out and were counted as satisfiable, so "
+          "MUSes may be missing and those marked may not be minimal. Raise "
+          "--solver-timelimit (now "
+       << std::chrono::duration_cast<std::chrono::milliseconds>(
+              mo.subproblem_solver_time_limit)
+              .count()
+       << " ms)"
+       << (mo.subproblem_adapt_time_limit ? " or drop --adapt-timelimit" : "")
+       << ".";
+    dro.warning(ss.str());
+  }
+
   dro.print_progress(100.0);
   if(dro.output_stats) {
     dro.print_totals(start_time, stats);

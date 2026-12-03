@@ -369,10 +369,18 @@ void MusEnumerator::setUnsatCallback(
 
 Statistics &MusEnumerator::getStatistics(void) { return stats; }
 
+void MusEnumerator::reportMUS(const Selection &mus, bool may_not_be_minimal) {
+  int unknown = subProblem.unknownChecks();
+  if (unknown > unknown_at_last_mus)
+    may_not_be_minimal = true;
+  unknown_at_last_mus = unknown;
+  mopts.solution(subProblem.getMUSStr(mus, may_not_be_minimal));
+}
+
 void MusEnumerator::printMUS(void) {
   if (current_mus.empty())
     return;
-  mopts.solution(subProblem.getSolStr(current_mus));
+  reportMUS(current_mus);
 }
 
 const Selection &MusEnumerator::getCurrentMUS(void) { return current_mus; }

@@ -66,6 +66,14 @@ void DriverOptions::print_totals(
   }
 }
 
+void DriverOptions::warning(const std::string& msg) const {
+  if(use_sections) {
+    std::cout << "{\"type\": \"warning\", \"message\": \"" << utils::escape_json(msg) << "\"}" << std::endl;
+  } else {
+    std::cerr << "Warning: " << msg << std::endl;
+  }
+}
+
 void DriverOptions::print(const std::string& msg) const {
   if(use_sections) {
     std::cout << "{\"type\": \"comment\", \"comment\": \"" << utils::escape_json(msg) << "\\n\"}" << std::endl;

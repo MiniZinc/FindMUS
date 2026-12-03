@@ -58,6 +58,8 @@ public:
       Statistics& stats) const;
 
   void print(const std::string& msg) const;
+  // A warning: on stderr, or a MiniZinc JSON warning with --json-stream.
+  void warning(const std::string& msg) const;
 };
 
 class MUSEnumOptions {
