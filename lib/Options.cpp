@@ -66,7 +66,7 @@ void DriverOptions::print_totals(
 
 void DriverOptions::print(const std::string& msg) const {
   if(use_sections) {
-    std::cout << "{\"type\": \"comment\", \"comment\": \"" << msg << "\\n\"}" << std::endl;
+    std::cout << "{\"type\": \"comment\", \"comment\": \"" << utils::escape_json(msg) << "\\n\"}" << std::endl;
   } else {
     std::cout << msg << std::endl;
   }
@@ -82,10 +82,10 @@ void MUSEnumOptions::solution(const std::string& msg) const {
         std::cout << "\"object\": " << utils::escape(msg, "\n\r\t", {"", "", ""});
         break;
       case OUT_HTML:
-        std::cout << "\"html\": \"" << utils::escape_text(msg) << "\"";
+        std::cout << "\"html\": \"" << utils::escape_json(msg) << "\"";
         break;
       default:
-        std::cout << "\"raw\": \"" << utils::escape_nls(msg) << "\"";
+        std::cout << "\"raw\": \"" << utils::escape_json(msg) << "\"";
         break;
     };
     std::cout << "}}" << std::endl;
@@ -123,7 +123,7 @@ void MUSEnumOptions::log(LOG_SOURCE source, const std::string& msg, unsigned int
 
   if(use_sections) {
     std::cout << "{\"type\": \"comment\", "
-              << "\"comment\": \"" << prefix << ": " << utils::escape_text(msg) << "\\n"
+              << "\"comment\": \"" << prefix << ": " << utils::escape_json(msg) << "\\n"
               << "\"}" << std::endl;
   } else {
     std::cout << prefix << ": " << msg << std::endl;
@@ -143,7 +143,7 @@ void MUSEnumOptions::error(LOG_SOURCE source, const std::string& msg) const {
   if(use_sections) {
     std::cout << "{\"type\": \"error\", "
               << "\"source\": \"" << prefix << "\", "
-              << "\"error\": \"" << utils::escape(msg, false, true)
+              << "\"error\": \"" << utils::escape_json(msg)
               << "\"}" << std::endl;
   } else {
     std::cerr << prefix << ": " << msg << std::endl;
