@@ -27,6 +27,11 @@ public:
     (void)may_not_be_minimal;
     return getSolStr(b);
   }
+  // A set the search stopped before shrinking, for output: not a MUS, and
+  // the output says so.
+  virtual std::string getLeftoverStr(const Selection &b) {
+    return getSolStr(b);
+  }
   // Checks whose result was unknown (the solver timed out). They count as
   // satisfiable, so after one a MUS may be missed or not be minimal.
   int unknownChecks() const { return unknown_checks; }

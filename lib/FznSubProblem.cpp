@@ -600,7 +600,14 @@ string FznSubProblem::getSolStr(const Selection &b) {
 string FznSubProblem::getMUSStr(const Selection &b, bool may_not_be_minimal) {
   ConstraintSet cs = getConstraintSet(b);
   return cs.getSummary(mopts.subproblem_output_format, mopts.map_depth,
-                       may_not_be_minimal);
+                       may_not_be_minimal ? ConstraintSet::MAY_NOT_BE_MINIMAL
+                                          : ConstraintSet::MUS);
+}
+
+string FznSubProblem::getLeftoverStr(const Selection &b) {
+  ConstraintSet cs = getConstraintSet(b);
+  return cs.getSummary(mopts.subproblem_output_format, mopts.map_depth,
+                       ConstraintSet::LEFTOVER);
 }
 
 void FznSubProblem::printSol(const Selection &b) {

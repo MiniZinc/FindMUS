@@ -1,9 +1,14 @@
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <iomanip>
 #include <iostream>
 #include <list>
+#include <mutex>
+#include <optional>
+#include <thread>
+#include <vector>
 
 #ifdef WIN32
 #define NOMINMAX
@@ -31,40 +36,133 @@ using namespace HierMUS;
 using std::string;
 
 namespace FindMUSState {
-static bool sigint = false;
-static void regHandler();
 
+// The exit status after Ctrl-C ends the run without finishing, as a shell
+// reports a process stopped by SIGINT.
+static constexpr int EXIT_INTERRUPTED = 130;
+
+// How long the current step may run on past the time limit (-t), or past
+// Ctrl-C, before the watchdog ends the process.
+static constexpr std::chrono::milliseconds GRACE{1000};
+
+// The watchdog holds a run to its time limit. The search stops by itself at
+// its next check once -t has passed or Ctrl-C was pressed, but a solver check
+// runs inside this process and cannot be stopped from outside, and some
+// ignore their own limit (Gecode on models with auxiliary variables). If the
+// current step has not finished GRACE after the limit or Ctrl-C, the watchdog
+// prints a warning and exits without waiting for it. Every MUS found so far
+// has been printed already.
+namespace Watchdog {
+struct State {
+  std::mutex lock;
+  bool finished = false; // guarded by lock; the watchdog never fires after
+  const DriverOptions *dro = nullptr;
+  std::vector<string> temp_files;
+};
+// Never destroyed, so a watchdog that wakes during exit still finds it.
+static State &state() {
+  static State *s = new State;
+  return *s;
+}
+
+[[noreturn]] static void fire(bool interrupted) {
+  State &s = state();
+  if (interrupted)
+    s.dro->warning("Interrupted while a solver check was running: stopping "
+                   "without waiting for it to finish.");
+  else
+    s.dro->warning(
+        "The time limit (-t) passed while a solver check was still running, "
+        "and the check did not stop at its own limit, so findMUS stopped "
+        "without waiting for it. The MUSes printed so far are all that were "
+        "found.");
+  // Each file is alone in a directory of its own (MiniZinc's TmpFile), and
+  // the directory goes once it is empty.
+  for (const string &f : s.temp_files) {
+    std::error_code ec;
+    std::filesystem::remove(f, ec);
+    std::filesystem::remove(std::filesystem::path(f).parent_path(), ec);
+  }
+  std::cout.flush();
+  std::cerr.flush();
+  std::_Exit(interrupted ? EXIT_INTERRUPTED : EXIT_SUCCESS);
+}
+
+static void watch(std::chrono::system_clock::time_point start,
+                  std::chrono::duration<double> timelimit) {
+  using namespace std::chrono;
+  std::optional<system_clock::time_point> interrupted_at;
+  for (;;) {
+    std::this_thread::sleep_for(milliseconds(50));
+    const system_clock::time_point now = system_clock::now();
+    if (MUSEnumOptions::interrupted && !interrupted_at)
+      interrupted_at = now;
+    const bool over_interrupt = interrupted_at && now - *interrupted_at > GRACE;
+    const bool over_time =
+        timelimit.count() >= 0 && now - start > timelimit + GRACE;
+    if (!over_interrupt && !over_time)
+      continue;
+    std::lock_guard<std::mutex> guard(state().lock);
+    if (state().finished)
+      return;
+    fire(over_interrupt);
+  }
+}
+
+// Starts watching. The time limit counts from `start`, as timedOut() does.
+static void start(const DriverOptions &dro, const MUSEnumOptions &mo) {
+  state().dro = &dro;
+  std::thread(watch, mo.stats.start_time, mo.timelimit).detach();
+}
+
+// Temporary files to remove if the watchdog ends the process.
+static void addTempFile(const string &path) {
+  std::lock_guard<std::mutex> guard(state().lock);
+  state().temp_files.push_back(path);
+}
+
+// The run is over: the watchdog must not fire from here on.
+static void stop() {
+  std::lock_guard<std::mutex> guard(state().lock);
+  state().finished = true;
+}
+
+// Stops the watchdog when main returns, before the options it reads are
+// destroyed; exit() runs stop() through atexit.
+struct Guard {
+  Guard() { std::atexit(stop); }
+  ~Guard() { stop(); }
+};
+} // namespace Watchdog
+
+// The first Ctrl-C asks the search to stop and print what it has; a second
+// one ends the process at once.
 #ifdef WIN32
 
-static BOOL handlesig(DWORD sig) {
+static BOOL WINAPI handlesig(DWORD sig) {
   if (sig != CTRL_C_EVENT)
     return false;
-  sigint = true;
-  regHandler();
+  if (MUSEnumOptions::interrupted.exchange(true))
+    std::_Exit(EXIT_INTERRUPTED);
   return true;
 }
 
+static void regHandler() { SetConsoleCtrlHandler(handlesig, true); }
+
 #else
 
-static void handlesig(int sig) {
-  sigint = true;
-  regHandler();
+static void handlesig(int) {
+  if (MUSEnumOptions::interrupted.exchange(true))
+    std::_Exit(EXIT_INTERRUPTED);
+  // Where signal() resets the handler after one signal, set it again.
+  std::signal(SIGINT, handlesig);
 }
 
-#endif
+static void regHandler() { std::signal(SIGINT, handlesig); }
 
-static void regHandler() {
-#ifdef WIN32
-  if (!sigint)
-    SetConsoleCtrlHandler((PHANDLER_ROUTINE)handlesig, true);
-#else
-  if (!sigint)
-    std::signal(SIGINT, handlesig);
 #endif
-}
 
 static void run(DriverOptions &dro, MUSEnumOptions &mo, MusEnumerator &me) {
-  regHandler();
   std::chrono::time_point<std::chrono::system_clock> start_time =
       std::chrono::system_clock::now();
   Statistics &stats = me.getStatistics();
@@ -72,7 +170,7 @@ static void run(DriverOptions &dro, MUSEnumOptions &mo, MusEnumerator &me) {
   dro.print_progress(0.0);
 
   int start_sat_calls = 0;
-  while (!sigint && !mo.timedOut() && me.search()) {
+  while (!mo.timedOut() && me.search()) {
     me.printMUS();
     std::cout << std::flush;
     stats.nmuses++;
@@ -92,7 +190,7 @@ static void run(DriverOptions &dro, MUSEnumOptions &mo, MusEnumerator &me) {
     start_sat_calls = stats.sat_calls;
   }
 
-  if (sigint || mo.timedOut()) {
+  if (mo.timedOut()) {
     me.printMUS();
   }
 
@@ -272,9 +370,15 @@ int main(int argc, const char **argv) {
     exit(EXIT_SUCCESS);
   }
 
+  FindMUSState::regHandler();
+  FindMUSState::Watchdog::start(dro, mo);
+  FindMUSState::Watchdog::Guard watchdog_guard;
+
   std::list<MiniZinc::FileUtils::TmpFile> temp_files;
   // Create SubProblem
   HierMUS::SubProblem *problem = createProblem(dro, mo, temp_files);
+  for (const MiniZinc::FileUtils::TmpFile &f : temp_files)
+    FindMUSState::Watchdog::addTempFile(f.name());
 
   if (!dro.dump_dot_path.empty()) {
     std::stringstream ss;

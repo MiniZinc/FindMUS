@@ -184,8 +184,8 @@ void HierMUSEnumer::printMUS(void) {
     if (candidates.empty()) {
       log("Finished early. No remaining candidates.");
     } else if (mopts.print_leftover) {
-      log("Finished early. Last (non-minimal) candidate:", 0);
-      mopts.solution(subProblem.getSolStr(candidates.back()));
+      log("Finished early. Last candidate, not shrunk to a MUS:", 0);
+      mopts.solution(subProblem.getLeftoverStr(candidates.back()));
     } else {
       log("Finished early. Remaining candidate not printed (--no-leftover)", 0);
     }

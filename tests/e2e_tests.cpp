@@ -4,6 +4,7 @@
 // Usage: e2e_tests <findMUS binary> <findmus.msc> <source dir>
 //
 // MZN_STDLIB_DIR must point at the MiniZinc standard library.
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -50,12 +51,11 @@ struct Run {
 
 static string findmus;
 
-// Runs findMUS and captures stdout, and also stderr when `with_stderr`.
-static Run run(const vector<string> &args, bool with_stderr = false) {
+// Runs a shell command and captures its stdout, and also stderr when
+// `with_stderr`.
+static Run run_shell(const string &command, bool with_stderr = false) {
   Run r;
-  r.command = quote(findmus);
-  for (const string &a : args)
-    r.command += " " + quote(a);
+  r.command = command;
   // Otherwise stderr is not part of what is checked; keep the log quiet.
   FILE *p =
       popen((r.command + (with_stderr ? " 2>&1" : " 2>/dev/null")).c_str(), "r");
@@ -70,6 +70,24 @@ static Run run(const vector<string> &args, bool with_stderr = false) {
   int status = pclose(p);
   r.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
   return r;
+}
+
+static string command_line(const vector<string> &args) {
+  string command = quote(findmus);
+  for (const string &a : args)
+    command += " " + quote(a);
+  return command;
+}
+
+// Runs findMUS and captures stdout, and also stderr when `with_stderr`.
+static Run run(const vector<string> &args, bool with_stderr = false) {
+  return run_shell(command_line(args), with_stderr);
+}
+
+// Seconds since `start`.
+static double since(std::chrono::steady_clock::time_point start) {
+  return std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+      .count();
 }
 
 static vector<string> lines(const string &text) {
@@ -238,6 +256,56 @@ static void check_bad_options(const string &model) {
                std::to_string(r.exit_code) + ": " + r.command,
            r.out);
   }
+}
+
+// Bad option values, unknown options and wrong choices give a message and
+// the usage on stderr only, so a --json-stream on stdout stays clean.
+static void check_bad_option_streams(const string &model) {
+  const vector<vector<string>> cases = {
+      {"--bogus"},          {"--paramset", "nope"}, {"--depth", "deep"},
+      {"--shrink-alg", "x"}, {"--structure", "x"},  {"--filter-mode", "x"},
+      {"-n", "abc"},
+  };
+  for (const vector<string> &c : cases) {
+    vector<string> args = {model, "--no-progress", "--json-stream"};
+    args.insert(args.end(), c.begin(), c.end());
+    Run out = run(args), all = run(args, true);
+    if (out.exit_code != 1 || !out.out.empty())
+      fail("expected exit 1 and nothing on stdout, got exit " +
+               std::to_string(out.exit_code) + ": " + out.command,
+           out.out);
+    if (all.out.find("usage:") == string::npos)
+      fail("no usage on stderr: " + all.command, all.out);
+  }
+}
+
+// --help and --version exit 0, and both give the version that the solver
+// configuration (findmus.msc) states.
+static void check_help_and_version(const string &msc) {
+  std::ifstream f(msc);
+  std::stringstream ss;
+  ss << f.rdbuf();
+  std::smatch m;
+  const string text = ss.str();
+  if (!std::regex_search(text, m, std::regex("\"version\": \"([^\"]+)\""))) {
+    fail("no version in " + msc, text);
+    return;
+  }
+  const string version = m[1];
+
+  Run r = run({"--version"});
+  if (r.exit_code != 0 || r.out != "findMUS version " + version + "\n")
+    fail("--version: expected \"findMUS version " + version +
+             "\" and exit 0, got exit " + std::to_string(r.exit_code) + ": " +
+             r.command,
+         r.out);
+  r = run({"--help"});
+  if (r.exit_code != 0 || r.out.find("version: " + version) == string::npos ||
+      r.out.find("Default: no limit") == string::npos)
+    fail("--help: expected the help with version " + version +
+             " and exit 0, got exit " + std::to_string(r.exit_code) + ": " +
+             r.command,
+         r.out);
 }
 
 // --solvers and --solvers-json list the available solvers.
@@ -535,6 +603,95 @@ static void check_seed(const string &model) {
          plain.out);
 }
 
+// With 10 pigeons a solver check runs for many seconds past its own limit
+// (Gecode does not stop), which used to hold a run with -t 300 for over 20 s.
+// The watchdog ends it about a second after the limit, with a warning, and
+// removes the compiled model.
+static void check_watchdog(const string &model, const string &data) {
+  const vector<string> common = {model, data, "-a", "-t", "300",
+                                 "--solver-timelimit", "100", "--no-progress"};
+  auto start = std::chrono::steady_clock::now();
+  Run r = run(common, true);
+  double took = since(start);
+  if (r.exit_code != 0 || took > 6)
+    fail("expected exit 0 within 6 s, got exit " +
+             std::to_string(r.exit_code) + " after " + std::to_string(took) +
+             " s: " + r.command,
+         r.out);
+  if (r.out.find("Warning: The time limit (-t) passed while a solver check "
+                 "was still running") == string::npos)
+    fail("no warning that the watchdog stopped the run: " + r.command, r.out);
+
+  vector<string> args = common;
+  args.push_back("--json-stream");
+  r = run(args);
+  bool warned = false;
+  for (const string &l : lines(r.out)) {
+    if (!json_check::is_valid(l))
+      fail("invalid JSON line from: " + r.command, l);
+    warned = warned || (l.find("\"type\": \"warning\"") != string::npos &&
+                        l.find("time limit (-t)") != string::npos);
+  }
+  if (!warned)
+    fail("no JSON warning that the watchdog stopped the run: " + r.command,
+         r.out);
+}
+
+// Ctrl-C during a check that does not stop ends the run a second later with
+// a warning and exit 130; a second Ctrl-C ends it at once.
+static void check_interrupt(const string &model, const string &data) {
+  const string command = command_line({model, data, "-a", "--solver-timelimit",
+                                       "100", "--no-progress"});
+  for (int presses : {1, 2}) {
+    string script = command + " & p=$!; sleep 1; kill -INT $p; ";
+    if (presses == 2)
+      script += "sleep 0.1; kill -INT $p; ";
+    script += "wait $p";
+    auto start = std::chrono::steady_clock::now();
+    Run r = run_shell("sh -c " + quote(script), true);
+    double took = since(start);
+    const double limit = presses == 1 ? 6 : 4;
+    if (r.exit_code != 130 || took > limit)
+      fail("Ctrl-C x" + std::to_string(presses) +
+               ": expected exit 130 within " + std::to_string(limit) +
+               " s, got exit " + std::to_string(r.exit_code) + " after " +
+               std::to_string(took) + " s: " + r.command,
+           r.out);
+    bool warned = r.out.find("Warning: Interrupted while a solver check was "
+                             "running") != string::npos;
+    if (warned != (presses == 1))
+      fail("Ctrl-C x" + std::to_string(presses) +
+               (presses == 1 ? ": no warning" : ": unexpected warning") +
+               " about the interrupted check: " + r.command,
+           r.out);
+  }
+}
+
+// A run that stops early prints the set it was working on as "Leftover:",
+// never as "MUS:", with a note that it is not a MUS.
+static void check_leftover(const string &model) {
+  // -t 1 stops the search before its first MUS. The start-up check also
+  // gets only 1 ms, so on a busy machine it can fail instead: try again.
+  Run r;
+  for (int attempt = 0; attempt < 5; attempt++) {
+    r = run({model, "-a", "-t", "1", "--no-progress", "--output-brief"}, true);
+    if (r.out.find("Cannot prove the model unsatisfiable") == string::npos)
+      break;
+  }
+  if (r.exit_code != 0 || count_prefix(r.out, "Leftover:") != 1)
+    fail("expected one Leftover: line and exit 0: " + r.command, r.out);
+  if (count_prefix(r.out, "MUS:") != 0)
+    fail("a leftover set was printed as a MUS: " + r.command, r.out);
+  if (r.out.find("Note: this set is not a MUS") == string::npos)
+    fail("leftover set has no note: " + r.command, r.out);
+
+  r = run({model, "-a", "-t", "1", "--no-progress", "--output-brief",
+           "--no-leftover"},
+          true);
+  if (count_prefix(r.out, "Leftover:") != 0)
+    fail("leftover printed despite --no-leftover: " + r.command, r.out);
+}
+
 int main(int argc, char **argv) {
   if (argc != 4) {
     std::cerr << "usage: e2e_tests <findMUS> <findmus.msc> <source dir>\n";
@@ -563,8 +720,11 @@ int main(int argc, char **argv) {
   check_output_json(quoted);
   check_enumerators(latin);
   check_seed(latin);
+  check_leftover(latin);
   check_msc_flags(msc, latin);
   check_bad_options(latin);
+  check_bad_option_streams(latin);
+  check_help_and_version(msc);
   check_solver_listing();
   check_brief_names(src + "/tests/models/named.mzn");
   check_missing_oracle(latin);
@@ -576,6 +736,8 @@ int main(int argc, char **argv) {
   const string pigeons = src + "/tests/models/pigeonhole.mzn";
   check_adapt_timelimit(pigeons, src + "/tests/models/pigeonhole_6.dzn");
   check_timeouts(pigeons, src + "/tests/models/pigeonhole_9.dzn");
+  check_watchdog(pigeons, src + "/tests/models/pigeonhole_10.dzn");
+  check_interrupt(pigeons, src + "/tests/models/pigeonhole_10.dzn");
 
   if (failures) {
     std::cerr << failures << " end-to-end check(s) failed" << std::endl;

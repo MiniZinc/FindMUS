@@ -178,18 +178,20 @@ void help_short(int exit_code) {
   // stdout (a JSON stream with --json-stream) clean.
   std::ostream &os = exit_code == EXIT_SUCCESS ? std::cout : std::cerr;
   os << "findMUS: Explain an unsatisfiable model\n"
-            << "  version: 0.7.0\n"
-            << "  usage: findMUS <flatzinc file> [paths file]\n"
-            << "                 [-a] [-n <n>]\n"
-            << "                 [--paramset {hint, mzn, fzn}]\n"
-            << "                 [--structure {normal, flat, gen, mix, idx, "
+            << "  version: " << FINDMUS_VERSION << "\n"
+            << "  usage: findMUS <model.mzn> [<data.dzn> ...] [options]\n"
+            << "         findMUS <model.fzn> [<model.paths>] [options]\n"
+            << "  options: [-a] [-n <n>] [-t <ms>]\n"
+            << "           [--paramset {hint, mzn, fzn}]\n"
+            << "           [--structure {normal, flat, gen, mix, idx, "
                "idxmix}]\n"
-            << "                 [--no-binarize]\n"
-            << "                 [--adapt-timelimit]\n"
-            << "                 [--depth {mzn, fzn, i}\n"
-            << "                 [--verbose-{enum,map,subsolve} <v>]\n"
-            << "                 [--verbose-compile]\n"
-            << "                 [--verbose]\n"
+            << "           [--no-binarize]\n"
+            << "           [--adapt-timelimit]\n"
+            << "           [--depth {mzn, fzn, <n>}]\n"
+            << "           [--verbose-{enum,map,subsolve} <v>]\n"
+            << "           [--verbose-compile]\n"
+            << "           [--verbose]\n"
+            << "           [--help] [--version]\n"
             << std::endl;
   if (exit_code != EXIT_SUCCESS)
     exit(exit_code);
@@ -197,14 +199,21 @@ void help_short(int exit_code) {
 
 void help_long(void) {
   help_short();
-  std::cout << "  flatzinc file\n"
-            << "    Unsatisfiable flatzinc model\n"
-            << "  paths file\n"
-            << "    Symbol table for unsatisfiable flatzinc model\n"
+  std::cout << "  model.mzn, data.dzn\n"
+            << "    Unsatisfiable MiniZinc model and its data, compiled first\n"
+            << "  model.fzn\n"
+            << "    Unsatisfiable FlatZinc model, already compiled\n"
+            << "  model.paths\n"
+            << "    Symbol table for the FlatZinc model (--output-paths)\n"
             << "\n"
             << " Driver Options:\n"
-            << "  --paramset hint,mzn,fzn. Default: hint\n"
-            << "    Use preset parameter sets:\n"
+            << "  --help\n"
+            << "    Print this help and exit\n"
+            << "  --version\n"
+            << "    Print the version and exit\n"
+            << "  --paramset hint,mzn,fzn\n"
+            << "    Use preset parameter sets. Without one, the settings are\n"
+            << "    those of mzn:\n"
             << "      hint: --structure gen --shrink-alg map_lin --depth mzn\n"
             << "      mzn: --shrink-alg map_qx --depth mzn\n"
             << "      fzn: --shrink-alg map_qx --depth fzn\n"
@@ -233,9 +242,13 @@ void help_long(void) {
       << "  --oracle <path>\n"
       << "    Explicit path to oracle ('.log') file\n"
       << "  -t <ms>\n"
-      << "    Stop after <ms> seconds. Default: -1 (no timelimit)\n"
+      << "    Stop after <ms> milliseconds, counted from the start (including\n"
+      << "    compilation), and print what was found. A solver check that\n"
+      << "    does not stop at its own limit is cut off about a second later.\n"
+      << "    Default: no limit\n"
       << "  --no-leftover \n"
-      << "    Do not print leftover candidate on timeout\n"
+      << "    When the search stops early, do not print the set it was\n"
+      << "    working on (labelled Leftover:, not a MUS)\n"
       << "  --frequent-stats\n"
       << "    Output high-level stats after each MUS (for logging)\n"
       << "  --progress\n"
@@ -270,7 +283,7 @@ void help_long(void) {
       << "      qx:      use QuickXplain for shrink\n"
       << "      qx2:     use QuickXplain for shrink (use map for sat)\n"
       << "      map_qx:  use advanced map driven QuickXplain\n"
-      << "  --depth mzn,fzn,<n>\tdefault: 1\n"
+      << "  --depth mzn,fzn,<n>\tdefault: mzn\n"
       << "    Enumerate MUSes at the level of:\n"
       << "      mzn: the user's model\n"
       << "      fzn: the program level constraints (decomposition)\n"
@@ -290,8 +303,7 @@ void help_long(void) {
       << "  --oracle-only\n"
       << "    If provided with oracle log, treat it as a full enumeration\n"
       << "  --solver-flags <f>\n"
-      << "    Pass flags <f> to solver for SAT checking. Default: \"-time "
-         "1000\"\n"
+      << "    Pass flags <f> to solver for SAT checking. Default: none\n"
       << "  --adapt-timelimit\n"
       << "    Set the solver timelimit to 1.5x the time of the first check,\n"
       << "    but at least 100 ms.\n"
@@ -346,7 +358,12 @@ void help_long(void) {
       << "  --dump-dot <dot>\n"
       << "    Write tree in GraphViz format to file <dot>\n"
       << std::endl;
-  exit(EXIT_FAILURE);
+  exit(EXIT_SUCCESS);
+}
+
+void print_version(void) {
+  std::cout << "findMUS version " << FINDMUS_VERSION << std::endl;
+  exit(EXIT_SUCCESS);
 }
 
 void parse(DriverOptions &dro, MUSEnumOptions &mo, int argc, const char **argv) {
@@ -423,7 +440,7 @@ vector<string> expandParamSet(const vector<string> &in_args) {
         args.push_back("--depth");
         args.push_back("fzn");
       } else {
-        std::cout
+        std::cerr
             << "Unknown paramset. Available options are {hint, mzn, fzn}\n";
         help_short(EXIT_FAILURE);
       }
@@ -443,10 +460,12 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
   for (int i = 0; i < args.size(); i++) {
     if (args[i] == "--help") {
       help_long();
+    } else if (args[i] == "--version") {
+      print_version();
     } else if (args[i] == "--print-args") {
       std::cout << "Args: " << utils::join(args, " ") << std::endl;
     } else if (args[i] == "--paramset") {
-      std::cout << "Paramset argument should have been expanded. This should "
+      std::cerr << "Paramset argument should have been expanded. This should "
                    "not happen.\n";
       help_short(EXIT_FAILURE);
     } else if (args[i][0] == '-' && args[i][1] == 'D') {
@@ -497,7 +516,7 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
       else if (alg == "map_qx")
         mo.map_shrink_alg = SH_MAP_QX;
       else {
-        std::cout << "Incorrect shrink option. Available options are {<lin>, "
+        std::cerr << "Incorrect shrink option. Available options are {<lin>, "
                      "map_lin, qx, map_qx}\n";
         help_short(EXIT_FAILURE);
       }
@@ -526,7 +545,7 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
       else if (type == "idxmix")
         mo.subproblem_structure = STR_IDX_MIX;
       else {
-        std::cout << "Incorrect structure setting. Available options are "
+        std::cerr << "Incorrect structure setting. Available options are "
                      "{flat, <normal>, gen, mix}\n";
         help_short(EXIT_FAILURE);
       }
@@ -580,7 +599,7 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
         else if (a == "fzn")
           mo.map_depth = DEPTH_PROGRAM;
         else {
-          std::cout << "Incorrect depth setting: Valid options are {<fzn>, "
+          std::cerr << "Incorrect depth setting: Valid options are {<fzn>, "
                        "mzn} or a positive integer\n";
           help_short(EXIT_FAILURE);
         }
@@ -601,7 +620,7 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
       else if (mode == "ex")
         mo.subproblem_filter_mode = FILTER_EXCLUSIVE;
       else {
-        std::cout << "Invalid filter mode. Available options are {fg, ex}\n";
+        std::cerr << "Invalid filter mode. Available options are {fg, ex}\n";
         help_short(EXIT_FAILURE);
       }
     } else if (!string(args[i]).compare(0, 8, "--filter")) {
@@ -684,7 +703,7 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
         help_short(EXIT_FAILURE);
       }
       if (args[i][0] == '-') {
-        std::cout << "Unknown argument: " << args[i] << "\n";
+        std::cerr << "Unknown argument: " << args[i] << "\n";
         help_short(EXIT_FAILURE);
       } else {
         dro.input_files.push_back(args[i]);

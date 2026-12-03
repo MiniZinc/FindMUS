@@ -68,6 +68,8 @@ add_library(hiermus
 )
 
 target_link_libraries(hiermus minisat-lib-static)
+target_compile_definitions(hiermus PRIVATE
+  FINDMUS_VERSION="${findMUS_VERSION_MAJOR}.${findMUS_VERSION_MINOR}.${findMUS_VERSION_PATCH}")
 
 if(libminizinc_FOUND)
     add_executable(findMUS src/findMUS.cpp)

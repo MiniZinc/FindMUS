@@ -69,8 +69,14 @@ bool OldMUSEnumer::search() {
 
 void OldMUSEnumer::printMUS(void) {
   if (mopts.timedOut()) {
-    log("FindMUS finishing early: Last frontier (may not be an MUS):", 0);
-    log(subProblem.getSolStr(frontier), 0);
+    if (frontier.empty()) {
+      log("Finished early. No remaining frontier.");
+    } else if (mopts.print_leftover) {
+      log("Finished early. Last frontier, not shrunk to a MUS:", 0);
+      mopts.solution(subProblem.getLeftoverStr(frontier));
+    } else {
+      log("Finished early. Remaining frontier not printed (--no-leftover)", 0);
+    }
     return;
   }
   if (!current_mus.empty()) {

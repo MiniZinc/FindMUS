@@ -61,6 +61,7 @@ public:
   ~FznSubProblem() { delete fzn_model; }
 
   std::string getSolStr(const Selection &b);
+  std::string getLeftoverStr(const Selection &b) override;
   std::string getMUSStr(const Selection &b, bool may_not_be_minimal);
   std::string getLongSolStr(const Selection &b);
   std::string getHtmlStr(const Selection &b);

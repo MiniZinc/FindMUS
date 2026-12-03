@@ -9,6 +9,7 @@
 #include "NamePathMap.h"
 #include "Node.h"
 #include "Selection.h"
+#include "Types.h"
 #include "json_check.h"
 #include "string_utils.h"
 
@@ -129,6 +130,42 @@ static void test_name_path_map_blank_lines() {
   std::filesystem::remove(p);
 }
 
+// A leftover set (the search stopped before shrinking it) is labelled and
+// noted as not a MUS in every format, so it cannot be read as one.
+static void test_leftover_summary() {
+  ConstraintSet cs;
+  ConstraintInfo ci;
+  ci.leaf_name = "3";
+  ci.name = "int_lin_le";
+  ci.path = "m.mzn|1|1|1|5";
+  cs.addConstraintInfo(ci.path, ci);
+
+  const string mus = cs.getSummary(OUT_DEBUG);
+  const string left =
+      cs.getSummary(OUT_DEBUG, DEPTH_INSTANCE, ConstraintSet::LEFTOVER);
+  CHECK(mus.compare(0, 5, "MUS: ") == 0);
+  CHECK(left.compare(0, 10, "Leftover: ") == 0);
+  CHECK(left.find("MUS:") == string::npos);
+  CHECK(left.find("is not a MUS") != string::npos);
+  CHECK(mus.find("is not a MUS") == string::npos);
+  CHECK(cs.getSummary(OUT_NORMAL, DEPTH_INSTANCE, ConstraintSet::LEFTOVER)
+            .compare(0, 10, "Leftover: ") == 0);
+  CHECK(cs.getSummary(OUT_HUMAN, DEPTH_INSTANCE, ConstraintSet::LEFTOVER)
+            .find("is not a MUS") != string::npos);
+  CHECK(cs.getSummary(OUT_HTML, DEPTH_INSTANCE, ConstraintSet::LEFTOVER)
+            .find("is not a MUS") != string::npos);
+
+  const string json_mus = cs.getSummary(OUT_JSON);
+  const string json_left =
+      cs.getSummary(OUT_JSON, DEPTH_INSTANCE, ConstraintSet::LEFTOVER);
+  CHECK(json_check::is_valid(json_mus));
+  CHECK(json_check::is_valid(json_left));
+  CHECK(json_mus.find("\"leftover\": false") != string::npos);
+  CHECK(json_mus.find("\"may_not_be_minimal\": false") != string::npos);
+  CHECK(json_left.find("\"leftover\": true") != string::npos);
+  CHECK(json_left.find("\"may_not_be_minimal\": true") != string::npos);
+}
+
 static void test_json_check() {
   CHECK(json_check::is_valid("{\"a\": [1, -2.5e3, true, false, null, \"x\"]}"));
   CHECK(json_check::is_valid("  {}  "));
@@ -146,6 +183,7 @@ int main() {
   test_escape_html();
   test_name_path_map_names();
   test_name_path_map_blank_lines();
+  test_leftover_summary();
   test_json_check();
 
   if (failures) {
