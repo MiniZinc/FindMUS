@@ -1,6 +1,8 @@
 #include <minizinc/file_utils.hh>
 
 #include "Options.h"
+#include <limits>
+#include <stdexcept>
 #include <vector>
 
 namespace HierMUS {
@@ -332,12 +334,47 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo, int argc, const char **argv) 
   parse(dro, mo, args);
 }
 
+// The value that follows the option at args[i]. Exits with a message when the
+// option is the last argument.
+static const string &option_value(const vector<string> &args, int &i) {
+  if (i + 1 >= static_cast<int>(args.size())) {
+    std::cerr << "Option " << args[i] << " needs a value\n";
+    help_short(EXIT_FAILURE);
+  }
+  return args[++i];
+}
+
+// `text` as a whole number of at least `min`. Exits with a message naming
+// `option` otherwise, including for trailing characters such as "10x".
+static int int_value(const string &option, const string &text,
+                     int min = std::numeric_limits<int>::min()) {
+  size_t used = 0;
+  int n = 0;
+  try {
+    n = std::stoi(text, &used);
+  } catch (const std::logic_error &) {
+    used = 0;
+  }
+  if (used == 0 || used != text.size() || n < min) {
+    std::cerr << "Option " << option << " needs a whole number"
+              << (min == 0 ? " (0 or more)" : "") << ", got: " << text << "\n";
+    help_short(EXIT_FAILURE);
+  }
+  return n;
+}
+
+static int option_int(const vector<string> &args, int &i,
+                      int min = std::numeric_limits<int>::min()) {
+  const string option = args[i];
+  return int_value(option, option_value(args, i), min);
+}
+
 vector<string> expandParamSet(const vector<string> &in_args) {
   vector<string> args;
 
   for (int i = 0; i < in_args.size(); i++) {
     if (in_args[i] == "--paramset") {
-      const string &s = in_args[++i];
+      const string &s = option_value(in_args, i);
       if (s == "hint") {
         args.push_back("--structure");
         args.push_back("gen");
@@ -389,7 +426,7 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
     } else if (args[i][0] == '-' && args[i][1] == 'D') {
       dro.input_files.push_back(args[i]);
     } else if (args[i] == "--paths") {
-      string p = args[++i];
+      string p = option_value(args, i);
       if (!dro.pathpath.empty()) {
         std::cerr << "No support for multiple paths (.paths) input files: " << p
                   << "\n";
@@ -397,7 +434,7 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
       }
       dro.pathpath = p;
     } else if (args[i] == "--oracle") {
-      string p = args[++i];
+      string p = option_value(args, i);
       if (!dro.oraclepath.empty()) {
         std::cerr << "No support for multiple oracles (.log) input files: " << p
                   << "\n";
@@ -422,7 +459,7 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
     } else if (args[i] == "--dump-timeouts") {
       mo.subproblem_dump_timeouts = true;
     } else if (args[i] == "--shrink-alg") {
-      std::string alg = args[++i];
+      std::string alg = option_value(args, i);
       if (alg == "lin")
         mo.map_shrink_alg = SH_LIN;
       else if (alg == "map_lin")
@@ -439,7 +476,7 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
         help_short(EXIT_FAILURE);
       }
     } else if (args[i] == "--stdlib-dir") {
-      mo.mzn_stdlib_dir = args[++i];
+      mo.mzn_stdlib_dir = option_value(args, i);
     } else if (args[i] == "--no-progress") {
       dro.output_progress = false;
     } else if (args[i] == "--no-stats") {
@@ -449,7 +486,7 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
       dro.output_stats = true;
       mo.output_stats = true;
     } else if (args[i] == "--structure") {
-      std::string type = args[++i];
+      std::string type = option_value(args, i);
       if (type == "flat")
         mo.subproblem_structure = STR_FLAT;
       else if (type == "normal")
@@ -473,7 +510,7 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
       mo.restarts_enabled = true;
     } else if (args[i] == "--nmuses" || args[i] == "-n" ||
                args[i] == "--num-solutions") {
-      dro.maxmuses = std::stoi(args[++i]);
+      dro.maxmuses = option_int(args, i, 0);
       if (dro.maxmuses != 1) { // Disable focus mode
         mo.map_enum_focus_mode = false;
       }
@@ -482,11 +519,11 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
       mo.map_enum_focus_mode = false; // Don't use focus mode
     } else if (args[i] == "-t") {
       mo.timelimit = std::chrono::duration<double>(
-          std::chrono::milliseconds(std::stoi(args[++i])));
+          std::chrono::milliseconds(option_int(args, i)));
     } else if (args[i] == "--no-leftover") {
       mo.print_leftover = false;
     } else if (args[i] == "--seed") {
-      mo.setRandSeed(std::stoi(args[++i]));
+      mo.setRandSeed(option_int(args, i));
     } else if (args[i] == "--remus") {
       mo.map_enumeration_alg = ALG_REMUS;
     } else if (args[i] == "--solvers") {
@@ -494,22 +531,22 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
     } else if (args[i] == "--solvers-json") {
       dro.list_solvers_json = true;
     } else if (args[i] == "--subsolver" || args[i] == "--solver") {
-      mo.subproblem_solver = args[++i];
+      mo.subproblem_solver = option_value(args, i);
     } else if (args[i] == "--oracle-only") {
       mo.oracle_only = true;
     } else if (args[i] == "--solver-flags") {
-      mo.subproblem_solver_flags = args[++i];
+      mo.subproblem_solver_flags = option_value(args, i);
     } else if (args[i] == "--subsolver-timelimit" ||
                args[i] == "--solver-timelimit") {
       mo.subproblem_solver_time_limit = std::chrono::duration<double>(
-          std::chrono::milliseconds(std::stoi(args[++i])));
+          std::chrono::milliseconds(option_int(args, i)));
     } else if (args[i] == "--adapt-timelimit") {
       mo.subproblem_adapt_time_limit = true;
     } else if (args[i] == "--depth") {
-      std::string a = args[++i];
+      std::string a = option_value(args, i);
       if (isdigit(a[0])) {
         mo.map_depth = DEPTH_CUSTOM;
-        mo.map_depth_max = static_cast<unsigned int>(std::stoi(a.c_str()));
+        mo.map_depth_max = static_cast<unsigned int>(int_value("--depth", a, 0));
       } else {
         mo.map_depth_max = 0;
         if (a == "mzn")
@@ -530,9 +567,9 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
       mo.subproblem_name_filters.clear();
       mo.subproblem_name_filters.emplace_back("*");
     } else if (args[i] == "--filter-sep") {
-      dro.filter_sep = args[++i][0];
+      dro.filter_sep = option_value(args, i)[0];
     } else if (args[i] == "--filter-mode") {
-      std::string mode = args[++i];
+      std::string mode = option_value(args, i);
       if (mode == "fg")
         mo.subproblem_filter_mode = FILTER_FOREGROUND;
       else if (mode == "ex")
@@ -543,7 +580,7 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
       }
     } else if (!string(args[i]).compare(0, 8, "--filter")) {
       std::string arg = args[i];
-      std::string csfilter = args[++i];
+      std::string csfilter = option_value(args, i);
       vector<string> filters = utils::split(csfilter, dro.filter_sep);
       if (arg == "--filter-named-exclude") {
         mo.subproblem_name_filters_excludes.insert(
@@ -561,7 +598,7 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
                                           filters.begin(), filters.end());
       }
     } else if (args[i] == "--dump-dot") {
-      dro.dump_dot_path = args[++i];
+      dro.dump_dot_path = option_value(args, i);
     } else if (args[i] == "--verbose" || args[i] == "-v") {
       mo.verbose_final_stats = true;
       mo.verbose_enum = 1;
@@ -577,11 +614,11 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
     } else if (args[i] == "--domains" || args[i] == "-g") {
       dro.compile_domains = true;
     } else if (args[i] == "--verbose-enum") {
-      mo.verbose_enum = static_cast<unsigned int>(std::stoi(args[++i]));
+      mo.verbose_enum = static_cast<unsigned int>(option_int(args, i, 0));
     } else if (args[i] == "--verbose-map") {
-      mo.verbose_map = static_cast<unsigned int>(std::stoi(args[++i]));
+      mo.verbose_map = static_cast<unsigned int>(option_int(args, i, 0));
     } else if (args[i] == "--verbose-subsolve") {
-      mo.verbose_subsolve = static_cast<unsigned int>(std::stoi(args[++i]));
+      mo.verbose_subsolve = static_cast<unsigned int>(option_int(args, i, 0));
     } else if (args[i] == "--frequent-stats") {
       dro.frequent_stats = true;
     } else if (args[i] == "--output-json") {
@@ -602,18 +639,18 @@ void parse(DriverOptions &dro, MUSEnumOptions &mo,
       // NOOP
 #ifdef BUILD_FINDMUS_EXAMPLES
     } else if (args[i] == "--demo") {
-      dro.demo_name = args[++i];
+      dro.demo_name = option_value(args, i);
       if (dro.demo_name == "file") {
-        dro.demo_path = args[++i];
+        dro.demo_path = option_value(args, i);
       }
     } else if (args[i] == "--demo-rand-seed") {
-      dro.demo_rand_seed = std::stoi(args[++i]);
+      dro.demo_rand_seed = option_int(args, i);
     } else if (args[i] == "--demo-rand-cons") {
-      dro.demo_rand_cons = std::stoi(args[++i]);
+      dro.demo_rand_cons = option_int(args, i);
     } else if (args[i] == "--demo-rand-muses") {
-      dro.demo_rand_muses = std::stoi(args[++i]);
+      dro.demo_rand_muses = option_int(args, i);
     } else if (args[i] == "--demo-rand-mus-size") {
-      dro.demo_rand_mus_size = std::stoi(args[++i]);
+      dro.demo_rand_mus_size = option_int(args, i);
 #endif
     } else {
       if (args[i] == "-") {
