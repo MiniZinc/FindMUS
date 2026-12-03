@@ -25,7 +25,10 @@ NamePathMap::NamePathMap(const string &pathfilepath) : has_pathfile{true} {
   string line;
   while (std::getline(pathstream, line)) {
     vector<string> entry = utils::split(line, '\t', true);
-    if (isdigit(entry[0][0])) {
+    // Constraint entries start with their number; skip anything else,
+    // including blank lines.
+    if (!entry.empty() && !entry[0].empty() &&
+        isdigit(static_cast<unsigned char>(entry[0][0]))) {
       string leaf_name = entry[0];
       leaf_names.push_back(leaf_name);
       if (entry.size() == 3)
