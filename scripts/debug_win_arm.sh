@@ -44,56 +44,91 @@ banner "Inventory"
 
 # ---------------------------------------------------------------------------
 # The three constraints the win64-arm build reported as a MUS, which have a
-# solution (column 1 = 1,2,3 and column 2 = 1,1,1), and each of them alone.
-head='include "globals.mzn";
-array[1..3, 1..3] of var 1..3: X;'
-cat >"$models/sat3.mzn" <<EOF
-$head
-constraint alldifferent(X[..,1]);
-constraint lex_greater(X[..,1], X[..,2]);
-constraint lex_less(X[2,..], X[3,..]);
-solve satisfy;
-EOF
-cat >"$models/sat_alldiff.mzn" <<EOF
-$head
-constraint alldifferent(X[..,1]);
-solve satisfy;
-EOF
-cat >"$models/sat_lex_greater.mzn" <<EOF
-$head
-constraint lex_greater(X[..,1], X[..,2]);
-solve satisfy;
-EOF
-cat >"$models/sat_lex_less.mzn" <<EOF
-$head
-constraint lex_less(X[2,..], X[3,..]);
-solve satisfy;
+# solution (column 1 = 1,2,3 and column 2 = 1,1,1), each pair of them, and each
+# of them alone. All are satisfiable.
+ad='constraint alldifferent(X[..,1]);'
+lg='constraint lex_greater(X[..,1], X[..,2]);'
+ll='constraint lex_less(X[2,..], X[3,..]);'
+sat_model() {
+  local name="$1"; shift
+  { echo 'include "globals.mzn";'
+    echo 'array[1..3, 1..3] of var 1..3: X;'
+    printf '%s\n' "$@"
+    echo 'solve satisfy;'; } >"$models/$name.mzn"
+}
+sat_model sat3            "$ad" "$lg" "$ll"
+sat_model sat_ad_lg       "$ad" "$lg"
+sat_model sat_ad_ll       "$ad" "$ll"
+sat_model sat_lg_ll       "$lg" "$ll"
+sat_model sat_alldiff     "$ad"
+sat_model sat_lex_greater "$lg"
+sat_model sat_lex_less    "$ll"
+sat_models="sat3 sat_ad_lg sat_ad_ll sat_lg_ll sat_alldiff sat_lex_greater sat_lex_less"
+
+# sat3 as MiniZinc 2.11.1 compiles it for Gecode on Linux x64, where fzn-gecode
+# solves it. Given to this platform's fzn-gecode, it tells a wrong compilation
+# here from a wrong Gecode.
+cat >"$models/sat3-linux.fzn" <<'EOF'
+predicate fzn_all_different_int(array [int] of var int: xs);
+predicate array_int_lt(array [int] of var int: x,array [int] of var int: y);
+var 1..3: X_INTRODUCED_17_;
+var 1..3: X_INTRODUCED_18_;
+var 1..3: X_INTRODUCED_19_;
+var 1..3: X_INTRODUCED_20_;
+var 1..3: X_INTRODUCED_21_;
+var 1..3: X_INTRODUCED_22_;
+var 1..3: X_INTRODUCED_23_;
+var 1..3: X_INTRODUCED_24_;
+var 1..3: X_INTRODUCED_25_;
+array [1..9] of var int: X_INTRODUCED_16_:: output_array([1..9]) = [X_INTRODUCED_17_,X_INTRODUCED_18_,X_INTRODUCED_19_,X_INTRODUCED_20_,X_INTRODUCED_21_,X_INTRODUCED_22_,X_INTRODUCED_23_,X_INTRODUCED_24_,X_INTRODUCED_25_];
+array [1..3] of var int: X_INTRODUCED_27_ ::var_is_introduced  = [X_INTRODUCED_17_,X_INTRODUCED_20_,X_INTRODUCED_23_];
+array [1..3] of var int: X_INTRODUCED_29_ ::var_is_introduced :: promise_ctx_antitone = [X_INTRODUCED_18_,X_INTRODUCED_21_,X_INTRODUCED_24_];
+array [1..3] of var int: X_INTRODUCED_32_ ::var_is_introduced :: promise_ctx_antitone = [X_INTRODUCED_20_,X_INTRODUCED_21_,X_INTRODUCED_22_];
+array [1..3] of var int: X_INTRODUCED_33_ ::var_is_introduced :: promise_ctx_monotone = [X_INTRODUCED_23_,X_INTRODUCED_24_,X_INTRODUCED_25_];
+constraint fzn_all_different_int(X_INTRODUCED_27_);
+constraint array_int_lt(X_INTRODUCED_29_,X_INTRODUCED_27_);
+constraint array_int_lt(X_INTRODUCED_32_,X_INTRODUCED_33_);
+solve  satisfy;
 EOF
 latin="$ROOT/examples/minizinc/latin_squares/latin_squares.mzn"
 
+# What fzn-gecode printed: a solution, or wrongly none.
+gecode_verdict() {
+  if grep -q '=====UNSATISFIABLE=====' "$1"; then echo "WRONG: unsatisfiable"
+  elif grep -q '^----------' "$1"; then echo "ok, solution found"
+  else echo "unclear, see $(basename "$1")"; fi
+}
+
 # ---------------------------------------------------------------------------
+# The SDK's minizinc compiles each model for its Gecode (the FlatZinc is kept
+# for comparison with Linux) and fzn-gecode solves it, with no findMUS code.
 banner "Gecode without findMUS"
-{
-  mzn="$(find minizinc/ -iname 'minizinc.exe' | head -1)"
-  fzn_gecode="$(find vendor/ -iname 'fzn-gecode*.exe' | head -1)"
-  gecode_lib="$(find vendor/ -type d -ipath '*share/minizinc/gecode' | head -1)"
-  echo "minizinc: ${mzn:-none}; fzn-gecode: ${fzn_gecode:-none}; Gecode library: ${gecode_lib:-none}"
-  if [ -n "$mzn" ] && [ -n "$fzn_gecode" ] && [ -n "$gecode_lib" ]; then
-    for m in sat3 sat_alldiff sat_lex_greater sat_lex_less; do
-      echo "--- $m"
-      "$mzn" --stdlib-dir "$stdlib" -I "$(win "$gecode_lib")" -c \
+mzn="$(find minizinc/ -iname 'minizinc.exe' | head -1)"
+fzn_gecode="$(find vendor/ -iname 'fzn-gecode*.exe' | head -1)"
+gecode_msc="$(find vendor/ -iname 'gecode.msc' | head -1)"
+echo "minizinc: ${mzn:-none}; fzn-gecode: ${fzn_gecode:-none}; gecode.msc: ${gecode_msc:-none}"
+if [ -n "$mzn" ] && [ -n "$fzn_gecode" ] && [ -n "$gecode_msc" ]; then
+  msc_w="$(win "$gecode_msc")"
+  for m in $sat_models; do
+    log="$out_dir/gecode-$m.txt"
+    { "$mzn" --stdlib-dir "$stdlib" --solver "$msc_w" -c --no-output-ozn \
         --fzn "$(win "$models/$m.fzn")" "$(win "$models/$m.mzn")" \
-        && "$fzn_gecode" "$(win "$models/$m.fzn")"
-      echo "(exit $?)"
-    done
-  else
-    echo "skipped: needs minizinc, fzn-gecode and Gecode's MiniZinc library"
+      && "$fzn_gecode" "$(win "$models/$m.fzn")"
+      echo "(exit $?)"; } >"$log" 2>&1
+    cat "$log"
+    note "[Gecode alone] $m: $(gecode_verdict "$log")"
+  done
+  log="$out_dir/gecode-sat3-linux.txt"
+  { "$fzn_gecode" "$(win "$models/sat3-linux.fzn")"; echo "(exit $?)"; } >"$log" 2>&1
+  cat "$log"
+  note "[Gecode alone] sat3 compiled on Linux: $(gecode_verdict "$log")"
+  if [ -f "$models/sat3.fzn" ]; then
+    diff <(grep -v '^%' "$models/sat3-linux.fzn" | tr -d '\r') \
+         <(grep -v '^%' "$models/sat3.fzn" | tr -d '\r') >"$out_dir/sat3-fzn.diff"
+    note "[Gecode alone] sat3 FlatZinc here and on Linux: $([ -s "$out_dir/sat3-fzn.diff" ] && echo "DIFFER, see sat3-fzn.diff" || echo same)"
   fi
-} 2>&1 | tee "$out_dir/gecode-standalone.txt"
-if grep -q 'skipped' "$out_dir/gecode-standalone.txt"; then
-  note "Gecode alone: not run (no minizinc/fzn-gecode in the SDK)"
 else
-  note "Gecode alone: see gecode-standalone.txt (a satisfiable model prints X = ..., wrong ones =====UNSATISFIABLE=====)"
+  note "[Gecode alone] not run: needs minizinc, fzn-gecode and gecode.msc"
 fi
 
 # ---------------------------------------------------------------------------
@@ -131,7 +166,7 @@ variant() {
     >"$log-latin-subsolve.txt" 2>&1
   head -30 "$log-latin-subsolve.txt"
 
-  for m in sat3 sat_alldiff sat_lex_greater sat_lex_less; do
+  for m in $sat_models; do
     MZN_STDLIB_DIR="$stdlib" "$bin" "$(win "$models/$m.mzn")" -a --no-progress \
       --verbose-subsolve 2 >"$log-$m.txt" 2>&1
     local code=$? verdict
@@ -144,9 +179,10 @@ variant() {
 
 VFLAGS="/Zc:__cplusplus" variant release-zc Release        # what CI builds
 VFLAGS=""                variant release    Release        # the flag's effect
-# Unoptimised, but with the release runtime the SDK was built with (/MD):
-# a Debug build would link the debug runtime and clash with it.
-VFLAGS="/Zc:__cplusplus" variant od-zc      Release -DCMAKE_CXX_FLAGS_RELEASE="/MD /Od"
+# Unoptimised, but with the release runtime the SDK was built with (-MD):
+# a Debug build would link the debug runtime and clash with it. Dashes, as Git
+# Bash would turn "/MD" into a path.
+VFLAGS="/Zc:__cplusplus" variant od-zc      Release -DCMAKE_CXX_FLAGS_RELEASE="-MD -Od"
 if command -v clang-cl >/dev/null; then
   VFLAGS=""              variant clang-cl   Release -DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl
 else
