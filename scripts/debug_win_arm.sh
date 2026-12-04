@@ -66,30 +66,9 @@ sat_model sat_lex_less    "$ll"
 sat_models="sat3 sat_ad_lg sat_ad_ll sat_lg_ll sat_alldiff sat_lex_greater sat_lex_less"
 
 # sat3 as MiniZinc 2.11.1 compiles it for Gecode on Linux x64, where fzn-gecode
-# solves it. Given to this platform's fzn-gecode, it tells a wrong compilation
-# here from a wrong Gecode.
-cat >"$models/sat3-linux.fzn" <<'EOF'
-predicate fzn_all_different_int(array [int] of var int: xs);
-predicate array_int_lt(array [int] of var int: x,array [int] of var int: y);
-var 1..3: X_INTRODUCED_17_;
-var 1..3: X_INTRODUCED_18_;
-var 1..3: X_INTRODUCED_19_;
-var 1..3: X_INTRODUCED_20_;
-var 1..3: X_INTRODUCED_21_;
-var 1..3: X_INTRODUCED_22_;
-var 1..3: X_INTRODUCED_23_;
-var 1..3: X_INTRODUCED_24_;
-var 1..3: X_INTRODUCED_25_;
-array [1..9] of var int: X_INTRODUCED_16_:: output_array([1..9]) = [X_INTRODUCED_17_,X_INTRODUCED_18_,X_INTRODUCED_19_,X_INTRODUCED_20_,X_INTRODUCED_21_,X_INTRODUCED_22_,X_INTRODUCED_23_,X_INTRODUCED_24_,X_INTRODUCED_25_];
-array [1..3] of var int: X_INTRODUCED_27_ ::var_is_introduced  = [X_INTRODUCED_17_,X_INTRODUCED_20_,X_INTRODUCED_23_];
-array [1..3] of var int: X_INTRODUCED_29_ ::var_is_introduced :: promise_ctx_antitone = [X_INTRODUCED_18_,X_INTRODUCED_21_,X_INTRODUCED_24_];
-array [1..3] of var int: X_INTRODUCED_32_ ::var_is_introduced :: promise_ctx_antitone = [X_INTRODUCED_20_,X_INTRODUCED_21_,X_INTRODUCED_22_];
-array [1..3] of var int: X_INTRODUCED_33_ ::var_is_introduced :: promise_ctx_monotone = [X_INTRODUCED_23_,X_INTRODUCED_24_,X_INTRODUCED_25_];
-constraint fzn_all_different_int(X_INTRODUCED_27_);
-constraint array_int_lt(X_INTRODUCED_29_,X_INTRODUCED_27_);
-constraint array_int_lt(X_INTRODUCED_32_,X_INTRODUCED_33_);
-solve  satisfy;
-EOF
+# solves it (scripts/gecode_repro/sat3.fzn). Given to this platform's
+# fzn-gecode, it tells a wrong compilation here from a wrong Gecode.
+cp "$ROOT/scripts/gecode_repro/sat3.fzn" "$models/sat3-linux.fzn"
 latin="$ROOT/examples/minizinc/latin_squares/latin_squares.mzn"
 
 # What fzn-gecode printed: a solution, or wrongly none.
@@ -130,6 +109,27 @@ if [ -n "$mzn" ] && [ -n "$fzn_gecode" ] && [ -n "$gecode_msc" ]; then
 else
   note "[Gecode alone] not run: needs minizinc, fzn-gecode and gecode.msc"
 fi
+
+# ---------------------------------------------------------------------------
+# The same model through Gecode's C++ API, with no FlatZinc or MiniZinc code:
+# scripts/gecode_repro, built with each compiler against the vendor Gecode.
+banner "Gecode API reproducer"
+for cc in cl clang-cl; do
+  if ! command -v "$cc" >/dev/null; then note "[Gecode API, $cc] not installed, skipped"; continue; fi
+  dir="$ROOT/build-repro-$cc" log="$out_dir/repro-$cc"
+  if ! cmake -S "$ROOT/scripts/gecode_repro" -B "$dir" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_CXX_COMPILER="$cc" -DGecode_ROOT="$ROOT/vendor/gecode" >"$log-build.txt" 2>&1 \
+     || ! cmake --build "$dir" >>"$log-build.txt" 2>&1; then
+    tail -40 "$log-build.txt"
+    note "[Gecode API, $cc] build FAILED (see repro-$cc-build.txt)"
+    continue
+  fi
+  "$dir/repro.exe" >"$log.txt" 2>&1
+  code=$?
+  cat "$log.txt"
+  note "[Gecode API, $cc] exit $code: $(tail -1 "$log.txt" | tr -d '\r')"
+  while read -r line; do note "    $line"; done < <(grep WRONG "$log.txt" | tr -d '\r')
+done
 
 # ---------------------------------------------------------------------------
 # variant <name> <build type> [cmake args...]; $VFLAGS is its CXXFLAGS.

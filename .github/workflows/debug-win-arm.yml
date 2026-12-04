@@ -47,3 +47,39 @@ jobs:
         with:
           name: debug-win-arm
           path: debug-out/
+
+  # The same vendor Gecode release on Linux x64, for comparison: the C++
+  # reproducer and fzn-gecode on the FlatZinc of the failing model. Built in
+  # the container the Linux packages are built in.
+  linux-x64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Fetch libminizinc + Gecode
+        shell: bash
+        run: bash scripts/fetch_minizinc.sh x86_64-linux-gnu
+
+      - name: Run the reproducers
+        shell: bash
+        run: |
+          set -ux
+          mkdir -p debug-out
+          docker run --rm -v "$PWD:/work" -w /work quay.io/pypa/manylinux_2_28_x86_64 sh -c '
+            grep "^gecode=" vendor.lock
+            cmake -S scripts/gecode_repro -B build-repro -DCMAKE_BUILD_TYPE=Release \
+              -DGecode_ROOT=/work/vendor/gecode && cmake --build build-repro \
+              && build-repro/repro; echo "repro exit $?"
+            echo "--- fzn-gecode on scripts/gecode_repro/sat3.fzn"
+            vendor/gecode/bin/fzn-gecode scripts/gecode_repro/sat3.fzn; echo "fzn-gecode exit $?"
+          ' 2>&1 | tee debug-out/linux-x64.txt
+          { echo '## Linux x64, same vendor Gecode'; echo '```'
+            grep -E '^gecode=|^Gecode |answers right|wrong answers|WRONG|^----------|UNSATISFIABLE|exit [0-9]' debug-out/linux-x64.txt
+            echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: debug-linux-x64
+          path: debug-out/
