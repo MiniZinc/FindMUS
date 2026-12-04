@@ -1,0 +1,49 @@
+name: Debug win64-arm
+
+# Temporary: finds out why the win64-arm build reports wrong MUSes (sets with a
+# solution among them) where every other platform is right. Runs on a push to
+# debug/win-arm, which ci.yml ignores; see scripts/debug_win_arm.sh. The run's
+# summary page lists the results, and the debug-win-arm artifact holds the full
+# outputs. Remove this file and the script once the cause is known.
+
+on:
+  push:
+    branches: ["debug/win-arm"]
+  workflow_dispatch:
+    inputs:
+      minizinc_release:
+        description: "libminizinc release to build against (blank = edge)."
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  MZN_RELEASE: ${{ github.event.inputs.minizinc_release }}
+
+jobs:
+  debug:
+    runs-on: windows-11-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Fetch libminizinc + Gecode
+        shell: bash
+        run: bash scripts/fetch_minizinc.sh aarch64-windows
+
+      - uses: TheMrMilchmann/setup-msvc-dev@368ef7d1ee4d1171b31d4a7f67f4d954f903f5a9 # v4.1.0
+        with:
+          arch: arm64
+
+      - name: Run the experiments
+        shell: bash
+        run: ROOT="$PWD" bash scripts/debug_win_arm.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: debug-win-arm
+          path: debug-out/
