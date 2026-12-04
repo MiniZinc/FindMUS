@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <ctime>
 #include <random>
 #include <string>
 
@@ -27,14 +28,15 @@ public:
   string dump_dot_path;
   char filter_sep = ',';
   bool use_new_enumer = true;
-#ifdef BUILD_FINDMUS_EXAMPLES
+  // For the demo subproblems (--demo), which only a build with
+  // BUILD_FINDMUS_EXAMPLES accepts. Present in every build, so that the
+  // library and the programs using it agree on this class's layout.
   string demo_name;
   string demo_path;
-  int demo_rand_seed;
-  int demo_rand_cons;
-  int demo_rand_muses;
-  int demo_rand_mus_size;
-#endif
+  int demo_rand_seed = 0;
+  int demo_rand_cons = 0;
+  int demo_rand_muses = 0;
+  int demo_rand_mus_size = 0;
   bool list_solvers = false;
   bool list_solvers_json = false;
 
@@ -42,11 +44,7 @@ public:
   bool compile_stats = false;
   bool compile_domains = false;
 
-  DriverOptions() {
-#ifdef BUILD_FINDMUS_EXAMPLES
-    demo_rand_seed = (int)time(NULL);
-#endif
-  }
+  DriverOptions() { demo_rand_seed = (int)time(NULL); }
 
   void print_progress(float f) const;
 

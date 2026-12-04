@@ -16,7 +16,6 @@ cmake -S "$ROOT" -B "$ROOT/build" -G "${CMAKE_GENERATOR:-Ninja}" \
   -DCMAKE_BUILD_TYPE=Debug \
   -DBUILD_FINDMUS_TESTS=ON \
   -DFINDMUS_VALGRIND_TESTS="$valgrind" \
-  -DUSE_SYSTEM_LIBMINIZINC=1 \
   -Dlibminizinc_DIR="$ROOT/minizinc/${CMAKEDIR}/libminizinc" \
   -DGecode_ROOT="$ROOT/vendor/gecode" \
   -DOsiCBC_ROOT="$ROOT/vendor/cbc"

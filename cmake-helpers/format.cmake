@@ -6,17 +6,19 @@ endif()
 set(CLANG_FORMAT_FLAGS "-i" CACHE STRING "Flags passed to the clang-format executable")
 
 if (CLANG_FORMAT_EXECUTABLE)
-  file(GLOB_RECURSE FORMAT_FILES
-    ${PROJECT_SOURCE_DIR}/*.c
-    ${PROJECT_SOURCE_DIR}/*.cpp
-    ${PROJECT_SOURCE_DIR}/*.h
-    ${PROJECT_SOURCE_DIR}/*.hh
-    ${PROJECT_SOURCE_DIR}/*.hpp
-  )
-  list(FILTER FORMAT_FILES EXCLUDE REGEX ${PROJECT_BINARY_DIR}/*)
-  list(FILTER FORMAT_FILES EXCLUDE REGEX ${PROJECT_SOURCE_DIR}/lib/cached/*)
-  list(FILTER FORMAT_FILES EXCLUDE REGEX ${PROJECT_SOURCE_DIR}/lib/thirdparty/*)
-  list(FILTER FORMAT_FILES EXCLUDE REGEX ${PROJECT_SOURCE_DIR}/include/minizinc/thirdparty/*)
+  # findMUS's own sources only: not the vendored Minisat (mapsolvers/), nor
+  # build trees or SDKs that may sit inside the source tree.
+  set(FORMAT_FILES)
+  foreach(dir src lib include tests examples/cpp)
+    file(GLOB_RECURSE dir_files
+      ${PROJECT_SOURCE_DIR}/${dir}/*.c
+      ${PROJECT_SOURCE_DIR}/${dir}/*.cpp
+      ${PROJECT_SOURCE_DIR}/${dir}/*.h
+      ${PROJECT_SOURCE_DIR}/${dir}/*.hh
+      ${PROJECT_SOURCE_DIR}/${dir}/*.hpp
+    )
+    list(APPEND FORMAT_FILES ${dir_files})
+  endforeach()
 
   separate_arguments(CLANG_FORMAT_FLAGS_LIST NATIVE_COMMAND ${CLANG_FORMAT_FLAGS})
   add_custom_target(format

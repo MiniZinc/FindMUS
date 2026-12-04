@@ -12,7 +12,6 @@ set -eux
 
 cmake -S "$ROOT" -B "$ROOT/build" -G "${CMAKE_GENERATOR:-Ninja}" \
   -DCMAKE_BUILD_TYPE=Release \
-  -DUSE_SYSTEM_LIBMINIZINC=1 \
   -Dlibminizinc_DIR="$ROOT/minizinc/${CMAKEDIR}/libminizinc" \
   -DGecode_ROOT="$ROOT/vendor/gecode" \
   -DOsiCBC_ROOT="$ROOT/vendor/cbc" \
