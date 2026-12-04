@@ -122,12 +122,22 @@ jobs:
     needs: read-versions
     runs-on: ubuntu-24.04
     steps:
-      - name: Fail on a version mismatch
+      # A mismatch blocks publishing from develop or a tag. Elsewhere, such as
+      # a pull request opened before the version bump is merged, it is only a
+      # warning: it says nothing about the change itself.
+      - name: Check the version against MiniZinc
         if: needs.read-versions.outputs.mismatch == 'true'
         shell: bash
+        env:
+          FINDMUS_VERSION: ${{ needs.read-versions.outputs.findmus }}
+          MZN_VERSION: ${{ needs.read-versions.outputs.mzn }}
         run: |
-          echo "FindMUS ${{ needs.read-versions.outputs.findmus }} does not match MiniZinc ${{ needs.read-versions.outputs.mzn }}" >&2
-          exit 1
+          msg="FindMUS $FINDMUS_VERSION does not match MiniZinc $MZN_VERSION"
+          if [ "$GITHUB_REF" = refs/heads/develop ] || [ "$GITHUB_REF_TYPE" = tag ]; then
+            echo "::error::$msg"
+            exit 1
+          fi
+          echo "::warning::$msg. Publishing from develop or a tag fails until the version is bumped."
 
       - name: Compare the tag version
         shell: bash
