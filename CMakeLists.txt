@@ -1,9 +1,7 @@
-cmake_minimum_required (VERSION 3.8)
+# 3.12 for <Package>_ROOT hints in find_package (policy CMP0074), which the
+# CI builds use to find Gecode and CBC.
+cmake_minimum_required (VERSION 3.12)
 project (findMUS CXX C)
-
-if(POLICY CMP0074)
-  cmake_policy(SET CMP0074 NEW)
-endif(POLICY CMP0074)
 
 option(BUILD_FINDMUS_EXAMPLES "Build set of cpp example SubProblems" OFF)
 option(BUILD_FINDMUS_TESTS "Build the MUS enumeration tests" OFF)
@@ -75,7 +73,7 @@ if(libminizinc_FOUND)
     add_executable(findMUS src/findMUS.cpp)
     target_link_libraries(findMUS hiermus mzn ${CMAKE_THREAD_LIBS_INIT})
     if(MZN_SUPPORTS_SHRINK)
-      add_compile_definitions(MZN_SUPPORTS_SHRINK)
+      target_compile_definitions(hiermus PRIVATE MZN_SUPPORTS_SHRINK)
     endif()
 
     if(BUILD_FINDMUS_EXAMPLES)

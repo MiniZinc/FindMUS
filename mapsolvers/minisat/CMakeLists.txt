@@ -1,4 +1,5 @@
-cmake_minimum_required(VERSION 3.5 FATAL_ERROR)
+# 3.12, as findMUS requires: older minimums are deprecated in new CMake.
+cmake_minimum_required(VERSION 3.12 FATAL_ERROR)
 
 project(minisat)
 
