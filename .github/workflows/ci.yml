@@ -206,6 +206,21 @@ jobs:
             bash scripts/ci_build.sh
           fi
 
+      # Run the installed binary before packaging it, in the same container as
+      # the build: a musl build runs only there.
+      - name: Smoke test
+        shell: bash
+        run: |
+          set -eux
+          SETUP='${{ matrix.setup }}'
+          if [ -n "${{ matrix.container }}" ]; then
+            docker run --rm -v "$PWD:/work" -w /work -e ROOT=/work \
+              "${{ matrix.container }}" \
+              sh -c "${SETUP}${SETUP:+ && }bash scripts/ci_smoke.sh"
+          else
+            ROOT="$PWD" bash scripts/ci_smoke.sh
+          fi
+
       - name: Package
         shell: bash
         run: tar -czf "findMUS-${{ matrix.triple }}.tar.gz" -C findMUS .
