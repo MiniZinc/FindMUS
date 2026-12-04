@@ -18,9 +18,12 @@ on:
         type: string
         default: ""
 
+# A newer push cancels a pull request's run, but never a run on develop or a
+# tag: one stopped between moving the edge tag and uploading its assets would
+# leave the release half-updated. Those wait for the run in progress instead.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
