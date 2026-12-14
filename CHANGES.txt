@@ -2,6 +2,35 @@
 # findMUS Changelog #
 ======================
 
+version 2.11.1
+==============
+  - Added --version option. --help and --version now exit with code 0, and the
+    help text shows the correct version, defaults and units (-t is in milliseconds).
+  - A run that overruns its time limit (e.g. a solver ignoring its own limit) is now
+    ended by a watchdog one second after the limit, with a warning.
+  - Ctrl-C now stops the search at its next step; a second Ctrl-C exits
+    immediately.
+  - When a run stops early, the unfinished candidate is printed as "Leftover:"
+    rather than "MUS:", and JSON output marks it with "leftover": true.
+  - A satisfiable model is now reported as a message on stdout instead of an error.
+  - With --json-stream, errors and warnings are written in MiniZinc's JSON format
+    (and usage after a bad option goes to stderr), so the IDE can display them.
+  - Missing or malformed option values (e.g. "-n abc", "-t 10x") now give an error
+    naming the option instead of crashing or being silently accepted.
+  - Fix: JSON output strings are now escaped, so names containing quotes,
+    --paramset hint and --adapt-timelimit no longer produce invalid JSON.
+  - Fix: findmus.msc offered --restart instead of --restarts, so enabling restarts
+    in the IDE made every run fail.
+  - Fix: --restarts could crash (use-after-free), restarted after every satisfiable
+    set, and could lose MUSes.
+  - Fix: crash with --use-old-enumer -a, and the old enumerator now reports MUSes as
+    solutions rather than log comments.
+  - Fix: --solvers and --solvers-json printed nothing.
+  - Fix: missing closing brace in brief output for constraints with a constraint
+    name but no expression name.
+  - Fix: a missing oracle file caused the paths file to be ignored instead.
+  - Fix: reading names past the end of the table, and blank lines in .paths files.
+
 version 2.11.0
 ==============
   - Fix node counting bug in ReMUS.
